@@ -21,6 +21,7 @@ class Guardian(discord.Client):
         youtube_poll.start()
         audit_poll.start()
         patch_poll.start()
+        release_poll.start()
 
 client = Guardian(intents=intents)
 tree = app_commands.CommandTree(client)
@@ -126,4 +127,6 @@ from patchnotes import register as register_patchnotes
 patch_poll = register_patchnotes(client, tree, GUILD, owner_only, lock)
 from updates import register as register_updates
 register_updates(tree, GUILD, owner_only, lock)
+from release_notes import register as register_release_notes
+release_poll = register_release_notes(client, tree, GUILD, owner_only, lock)
 client.run(os.environ["DISCORD_TOKEN"])
