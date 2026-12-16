@@ -1,7 +1,7 @@
 """Owner-selected staff chat access; sensitive log channels remain restricted."""
 import discord
 from discord import app_commands
-from layout import STAFF
+from layout import STAFF, canonical
 from role_management import validate_role,policy_permissions
 
 def eligible(role):
@@ -24,7 +24,7 @@ def register(tree,guild,owner_only,lock):
                 validate_role(i.guild,current,roles)
                 if not eligible(current): raise ValueError("Only policy-compliant Valkyrie needs this grant; Administrator already bypasses channel restrictions.")
                 channels=await i.guild.fetch_channels()
-                matches=[c for c in channels if isinstance(c,discord.TextChannel) and c.name=="staff-chat" and c.category and c.category.name==STAFF[0]]
+                matches=[c for c in channels if isinstance(c,discord.TextChannel) and canonical(c.name)=="staff-chat" and c.category and canonical(c.category.name)==STAFF[0]]
                 if len(matches)!=1: raise ValueError("Expected exactly one staff-chat in the staff category.")
                 channel=matches[0]
                 if channel.overwrites_for(i.guild.default_role).view_channel is not False:
