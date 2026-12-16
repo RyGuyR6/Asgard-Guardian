@@ -1,5 +1,7 @@
 """Opt-in official publisher patch article link announcements."""
 import re
+from datetime import time
+from zoneinfo import ZoneInfo
 import logging
 from html.parser import HTMLParser
 from urllib.parse import urljoin,urlsplit
@@ -57,7 +59,7 @@ def register(client,tree,guild,owner_only,lock):
         async with lock:
             store(i.guild_id,game,channel.id if channel else 0)
         await i.followup.send("Saved. First successful check establishes a baseline.",ephemeral=True)
-    @tasks.loop(minutes=30)
+    @tasks.loop(time=time(hour=10, tzinfo=ZoneInfo("America/Chicago")))
     async def poll():
         g=client.get_guild(guild.id)
         if not g:return
