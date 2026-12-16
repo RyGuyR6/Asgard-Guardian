@@ -30,6 +30,18 @@ def normalize(login):
         raise ValueError("Enter a Twitch username, not a URL.")
     return login
 
+def stream_embed(login,profile,stream=None,test=False):
+    stream=stream or {}
+    name=profile.get("display_name") or stream.get("user_name") or login
+    url="https://www.twitch.tv/"+login
+    e=discord.Embed(title=("TEST • " if test else "")+f"🟣 {name} is live!",description=(stream.get("title") or "Offline preview — no active stream")[:1000]+"\n\n[▶ Watch on Twitch]("+url+")"+("\n\nTest only — not a live announcement." if test else ""),url=url,color=THEME)
+    e.set_author(name="ᛒ BIFROST | CREATOR SPOTLIGHT")
+    e.add_field(name="Playing",value=(stream.get("game_name") or "Unavailable (offline preview)")[:1024])
+    if profile.get("profile_image_url"): e.set_thumbnail(url=profile["profile_image_url"])
+    if stream.get("thumbnail_url"): e.set_image(url=stream["thumbnail_url"].replace("{width}","1280").replace("{height}","720")+"?v="+stream["id"])
+    e.set_footer(text="ASGARD • Supporting Our Creators")
+    return e
+
 def register(client,tree,guild,owner_only):
     group=app_commands.Group(name="twitch",description="Owner-managed stream announcements")
     token=None
@@ -87,12 +99,14 @@ def register(client,tree,guild,owner_only):
                 async with session.get("https://api.twitch.tv/helix/users",params={"login":login},headers={"Client-Id":cid,"Authorization":"Bearer "+access}) as response:
                     response.raise_for_status()
                     users=(await response.json())["data"]
+                async with session.get("https://api.twitch.tv/helix/streams",params={"user_login":login},headers={"Client-Id":cid,"Authorization":"Bearer "+access}) as response:
+                    response.raise_for_status()
+                    streams=(await response.json())["data"]
             if not users: raise ValueError("Twitch account not found.")
             if not any(r[:2]==row[:2] for r in subscriptions(i.guild_id)): raise ValueError("Watch changed; retry.")
             dest=await i.guild.fetch_channel(int(row[1]))
             if not isinstance(dest,discord.TextChannel): raise ValueError("Invalid destination.")
-            embed=discord.Embed(title=f"ᛒ TEST | {login}",description="Bifrost live notification test — not a live stream announcement.",url="https://www.twitch.tv/"+login,color=THEME)
-            if users[0].get("profile_image_url"): embed.set_thumbnail(url=users[0]["profile_image_url"])
+            embed=stream_embed(login,users[0],streams[0] if streams else None,test=True)
             await dest.send(embed=embed,allowed_mentions=discord.AllowedMentions.none())
             await i.followup.send(f"Test delivered to {dest.mention}.",ephemeral=True)
         except ValueError as exc:
@@ -119,6 +133,15 @@ def register(client,tree,guild,owner_only):
                         return
                     response.raise_for_status()
                     live={s["user_login"].lower():s for s in (await response.json())["data"]}
+                pending=[login for login,channel,last in rows if login in live and live[login]["id"]!=last]
+                profiles={}
+                if pending:
+                    async with session.get("https://api.twitch.tv/helix/users",params=[("login",login) for login in pending],headers={"Client-Id":cid,"Authorization":"Bearer "+token}) as response:
+                        if response.status==401:
+                            token=None
+                            return
+                        response.raise_for_status()
+                        profiles={u["login"].lower():u for u in (await response.json())["data"]}
             g=client.get_guild(guild.id)
             if g is None: return
             for login,channel,last in rows:
@@ -128,10 +151,8 @@ def register(client,tree,guild,owner_only):
                 try:
                     dest=await g.fetch_channel(int(channel))
                     if not isinstance(dest,discord.TextChannel): continue
-                    url="https://www.twitch.tv/"+login
-                    embed=discord.Embed(title=f"⚔ {login} is live!",description=s.get("title","")[:4096],url=url,color=THEME)
-                    embed.add_field(name="Playing",value=(s.get("game_name") or "Unknown")[:1024])
-                    await dest.send(url,embed=embed,allowed_mentions=discord.AllowedMentions.none())
+                    embed=stream_embed(login,profiles.get(login,{}),s)
+                    await dest.send(embed=embed,allowed_mentions=discord.AllowedMentions.none())
                     mark(guild.id,login,channel,s["id"])
                 except discord.HTTPException:
                     log.warning("Twitch announcement failed for %s",login)
