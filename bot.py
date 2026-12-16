@@ -129,4 +129,15 @@ from updates import register as register_updates
 register_updates(tree, GUILD, owner_only, lock)
 from release_notes import register as register_release_notes
 release_poll = register_release_notes(client, tree, GUILD, owner_only, lock)
-client.run(os.environ["DISCORD_TOKEN"])
+if __name__ == "__main__":
+    from archive import db
+    token = os.environ.get("DISCORD_TOKEN", "").strip()
+    if not token or GUILD_ID <= 0:
+        raise SystemExit("Configure DISCORD_TOKEN and a valid DISCORD_GUILD_ID.")
+    con = db()
+    try:
+        con.execute("SELECT 1")
+        con.commit()
+    finally:
+        con.close()
+    client.run(token)
