@@ -119,4 +119,6 @@ from staff_access import register as register_staff_access
 register_staff_access(tree, GUILD, owner_only, lock)
 from audit_mirror import register as register_audit_mirror
 audit_poll = register_audit_mirror(client, tree, GUILD, owner_only, lock)
+from security import register as register_security
+register_security(tree, GUILD, owner_only)
 client.run(os.environ["DISCORD_TOKEN"])
