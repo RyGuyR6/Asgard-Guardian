@@ -67,6 +67,11 @@ async def original_overwrites(guild, row):
         result[target] = discord.PermissionOverwrite.from_pair(discord.Permissions(item["allow"]), discord.Permissions(item["deny"]))
     return result
 
+def comparable_channel(row):
+    if row is None:
+        return None
+    return {**row, "overwrites": sorted(row["overwrites"], key=lambda o: (o["role"], o["id"], o["allow"], o["deny"]))}
+
 def category_inventory(data):
     return sorted([[c["id"], c["name"], c["position"]] for c in data["channels"] if c["type"] == 4], key=lambda c:c[0])
 
@@ -201,8 +206,9 @@ def register(server, owner_only, lock):
                 channels = await fetch_channels(i.guild)
                 current = snapshot(i.guild, channels)
                 by_id = {r["id"]:r for r in current["channels"]}
-                if any(by_id.get(r["id"]) != r for r in rows):
-                    raise ValueError("Layout changed since preview. Create a new preview or restore the original plan.")
+                changed = [r["name"] for r in rows if comparable_channel(by_id.get(r["id"])) != comparable_channel(r)]
+                if changed:
+                    raise ValueError("Layout changed since preview for: "+", ".join(changed)+". Create a new preview.")
                 if migration_status(i.guild_id,backup_id) != "not started":
                     raise ValueError("Plan already attempted; inspect status and restore before making a new plan.")
                 migration_status(i.guild_id,backup_id,"archive started")
