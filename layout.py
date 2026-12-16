@@ -8,4 +8,4 @@ LAYOUT = (
     ("👁️・HEIMDALL | SENTINEL", ("cheater-watch", "bot-commands", "bot-updates"), ()),
     ("🔱・THE LONGHOUSE | VOICE", (), ("Great Hall", "Ranked Squad", "Gaming Lounge", "Music Lounge", "AFK")),
 )
-STAFF = ("🔒・THE ALLFATHER | STAFF", ("mod-alerts", "join-leave-logs", "audit-logs", "change-log", "staff-chat"))
+STAFF = ("🔒・THE ALLFATHER | STAFF", ("mod-alerts", "join-leave-logs", "audit-logs", "change-log", "inactive-members", "staff-chat"))
