@@ -114,4 +114,6 @@ from staff import register as register_staff
 register_staff(tree, GUILD, owner_only, lock)
 from permissions import register as register_permissions
 register_permissions(tree, GUILD, owner_only, lock)
+from staff_access import register as register_staff_access
+register_staff_access(tree, GUILD, owner_only, lock)
 client.run(os.environ["DISCORD_TOKEN"])
