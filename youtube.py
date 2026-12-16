@@ -47,6 +47,17 @@ def parse_feed(data):
             result.append((video,entry.findtext("a:title",default="New upload",namespaces=NS)))
     return result
 
+def upload_embed(source,creator,video=None,title="No uploads available",test=False):
+    url="https://www.youtube.com/watch?v="+video if video else "https://www.youtube.com/channel/"+source
+    e=discord.Embed(title=("TEST • " if test else "")+"🔴 New YouTube upload!",description=f"**{discord.utils.escape_markdown(creator[:200])}**\n{title[:1000]}\n\n[▶ Watch on YouTube]({url})"+("\n\nTest only — not a new upload." if test else ""),url=url,color=THEME)
+    e.set_author(name="ᛒ BIFROST | CREATOR SPOTLIGHT")
+    if video: e.set_image(url="https://i.ytimg.com/vi/"+video+"/hqdefault.jpg")
+    e.set_footer(text="ASGARD • Supporting Our Creators")
+    return e
+
+def creator_name(data):
+    return ET.fromstring(data).findtext("a:author/a:name",default="YouTube creator",namespaces=NS) or "YouTube creator"
+
 def register(client,tree,guild,owner_only):
     group=app_commands.Group(name="youtube",description="Owner-managed upload announcements")
 
@@ -102,13 +113,14 @@ def register(client,tree,guild,owner_only):
             if not any(r[:2]==row[:2] for r in watches(i.guild_id)): raise ValueError("Watch changed; retry.")
             dest=await i.guild.fetch_channel(int(row[1]))
             if not isinstance(dest,discord.TextChannel): raise ValueError("Invalid destination.")
+            creator=creator_name(bytes(data))
             url="https://www.youtube.com/channel/"+source
             description="Bifrost upload test — not a new upload announcement."
             if entries:
                 video,title=entries[0]
                 url="https://www.youtube.com/watch?v="+video
                 description+="\nSample upload: "+title[:3900]
-            await dest.send(embed=discord.Embed(title="ᛒ TEST | YouTube",description=description,url=url,color=THEME),allowed_mentions=discord.AllowedMentions.none())
+            await dest.send(embed=upload_embed(source,creator,*(entries[0] if entries else (None,"No uploads available")),test=True),allowed_mentions=discord.AllowedMentions.none())
             await i.followup.send(f"Test delivered to {dest.mention}.",ephemeral=True)
         except ValueError as exc:
             await i.followup.send(str(exc),ephemeral=True)
@@ -124,9 +136,12 @@ def register(client,tree,guild,owner_only):
                 try:
                     async with session.get("https://www.youtube.com/feeds/videos.xml",params={"channel_id":source}) as response:
                         response.raise_for_status()
-                        data=await response.content.read(1000001)
-                        if len(data)>1000000: raise ValueError("Feed too large")
+                        data=bytearray()
+                        async for chunk in response.content.iter_chunked(65536):
+                            data.extend(chunk)
+                            if len(data)>1000000: raise ValueError("Feed too large")
                         entries=parse_feed(data)
+                        creator=creator_name(data)
                     if (source,dest,baseline) not in watches(guild.id): continue
                     if not baseline:
                         seen(guild.id,source,[v for v,_ in entries],True)
@@ -138,7 +153,7 @@ def register(client,tree,guild,owner_only):
                         channel=await g.fetch_channel(int(dest))
                         if not isinstance(channel,discord.TextChannel): break
                         url="https://www.youtube.com/watch?v="+video
-                        await channel.send(url,embed=discord.Embed(title="⚔ New YouTube upload",description=title[:4096],url=url,color=THEME),allowed_mentions=discord.AllowedMentions.none())
+                        await channel.send(embed=upload_embed(source,creator,video,title),allowed_mentions=discord.AllowedMentions.none())
                         seen(guild.id,source,[video])
                 except (aiohttp.ClientError,TimeoutError,ET.ParseError,ValueError,discord.HTTPException):
                     log.warning("YouTube check failed for %s",source)
