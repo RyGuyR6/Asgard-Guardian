@@ -12,9 +12,9 @@ def target_permissions(role):
     if role.name not in ("Jarl","Valkyrie"):
         raise ValueError("Only Jarl and Valkyrie are eligible.")
     desired=policy_permissions(role.name)
-    if role.permissions.value & ~desired.value:
+    if role.name != "Jarl" and role.permissions.value & ~desired.value:
         raise ValueError("Existing permissions exceed policy; review manually.")
-    return desired
+    return discord.Permissions(role.permissions.value | desired.value)
 
 def register(tree,guild,owner_only,lock):
     group=app_commands.Group(name="permissions",description="Owner-approved staff role grants")
@@ -36,7 +36,7 @@ def register(tree,guild,owner_only,lock):
         try:
             current,desired=await resolve(i,role)
             grants=[name for name,value in desired if value and not getattr(current.permissions,name)]
-            await i.followup.send(f"Role: {current.name} ({current.id})\nNew grants: {', '.join(grants) or 'none'}\nAll current role holders inherit grants. No hierarchy or assignment changes.\nApproval code: {approval(i.guild_id,current,desired.value)}",ephemeral=True)
+            await i.followup.send(f"Role: {current.name} ({current.id})\nNew grants: {', '.join(grants) or 'none'}\nAll current role holders inherit grants. Administrator bypasses private channels and permits role management. No hierarchy or assignment changes.\nApproval code: {approval(i.guild_id,current,desired.value)}",ephemeral=True)
         except (ValueError,discord.HTTPException) as exc:
             await i.followup.send(str(exc),ephemeral=True)
 
