@@ -2,6 +2,7 @@
 import discord
 from discord import app_commands
 from layout import STAFF, canonical
+from channel_compat import fetch_channels
 from role_management import validate_role,policy_permissions
 
 def eligible(role):
@@ -23,8 +24,9 @@ def register(tree,guild,owner_only,lock):
                 if current is None: raise ValueError("Role missing.")
                 validate_role(i.guild,current,roles)
                 if not eligible(current): raise ValueError("Only policy-compliant Valkyrie needs this grant; Administrator already bypasses channel restrictions.")
-                channels=await i.guild.fetch_channels()
-                matches=[c for c in channels if isinstance(c,discord.TextChannel) and canonical(c.name)=="staff-chat" and c.category and canonical(c.category.name)==STAFF[0]]
+                channels=await fetch_channels(i.guild)
+                parents={c.id:c for c in channels if isinstance(c,discord.CategoryChannel)}
+                matches=[c for c in channels if isinstance(c,discord.TextChannel) and canonical(c.name)=="staff-chat" and c.category_id in parents and canonical(parents[c.category_id].name)==STAFF[0]]
                 if len(matches)!=1: raise ValueError("Expected exactly one staff-chat in the staff category.")
                 channel=matches[0]
                 if channel.overwrites_for(i.guild.default_role).view_channel is not False:
