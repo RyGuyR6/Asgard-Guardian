@@ -20,6 +20,7 @@ class Guardian(discord.Client):
         twitch_poll.start()
         youtube_poll.start()
         audit_poll.start()
+        patch_poll.start()
 
 client = Guardian(intents=intents)
 tree = app_commands.CommandTree(client)
@@ -121,4 +122,6 @@ from audit_mirror import register as register_audit_mirror
 audit_poll = register_audit_mirror(client, tree, GUILD, owner_only, lock)
 from security import register as register_security
 register_security(tree, GUILD, owner_only)
+from patchnotes import register as register_patchnotes
+patch_poll = register_patchnotes(client, tree, GUILD, owner_only, lock)
 client.run(os.environ["DISCORD_TOKEN"])
