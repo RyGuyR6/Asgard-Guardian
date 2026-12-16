@@ -1,4 +1,5 @@
 import os
+import json
 import logging
 import time
 import asyncio
@@ -26,7 +27,7 @@ class Guardian(discord.Client):
         release_poll.start()
         activity_poll.start()
 
-client = Guardian(intents=intents)
+client = Guardian(intents=intents, enable_debug_events=True)
 class GuardianTree(app_commands.CommandTree):
     async def interaction_check(self, interaction):
         logging.info("Command received: guild=%s command=%s", interaction.guild_id, (interaction.data or {}).get("name"))
@@ -45,6 +46,25 @@ tree = GuardianTree(client)
 @client.event
 async def on_ready():
     logging.info("Guardian ready: bot=%s guilds=%s configured=%s", client.user.id, [g.id for g in client.guilds], GUILD_ID)
+
+@client.event
+async def on_socket_raw_receive(message):
+    # Never log raw payloads, interaction tokens or message content.
+    if not isinstance(message, str):
+        return
+    try:
+        event = json.loads(message)
+    except (ValueError, TypeError):
+        return
+    if event.get("t") == "INTERACTION_CREATE":
+        data = event.get("d") or {}
+        logging.info("Gateway INTERACTION_CREATE: guild=%s application=%s type=%s", data.get("guild_id"), data.get("application_id"), data.get("type"))
+
+@tree.command(name="ping", guild=GUILD, description="Minimal Guardian connectivity test")
+async def ping(i: discord.Interaction):
+    logging.info("Ping callback entered")
+    await i.response.send_message("Pong!", ephemeral=True)
+    logging.info("Ping response sent")
 
 setup = app_commands.Group(name="setup", description="Owner-only server setup")
 server = app_commands.Group(name="server", description="Server inspection")
