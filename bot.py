@@ -6,7 +6,7 @@ import asyncio
 import discord
 from channel_compat import fetch_channels, channel_snapshot
 from discord import app_commands
-from layout import LAYOUT, STAFF, THEME
+from layout import LAYOUT, STAFF, THEME, canonical
 
 logging.basicConfig(level=logging.INFO)
 GUILD_ID = int(os.environ["DISCORD_GUILD_ID"])
@@ -104,7 +104,7 @@ async def apply(i: discord.Interaction, confirm: bool):
         try:
             channels = await fetch_channels(i.guild)
             for name, texts, voices in LAYOUT:
-                matches = [c for c in channels if isinstance(c, discord.CategoryChannel) and c.name == name]
+                matches = [c for c in channels if isinstance(c, discord.CategoryChannel) and canonical(c.name) == name]
                 if len(matches) > 1:
                     skipped.append(name+" (ambiguous)")
                     continue
@@ -116,7 +116,7 @@ async def apply(i: discord.Interaction, confirm: bool):
                     created.append(name)
                 for names, cls, factory in [(texts, discord.TextChannel, category.create_text_channel), (voices, discord.VoiceChannel, category.create_voice_channel)]:
                     for channel_name in names:
-                        existing = [c for c in channels if c.name == channel_name]
+                        existing = [c for c in channels if canonical(c.name) == channel_name]
                         if existing:
                             if not any(isinstance(c, cls) and c.category_id == category.id for c in existing):
                                 skipped.append(channel_name+" (existing elsewhere or different type)")
@@ -180,6 +180,8 @@ from release_notes import register as register_release_notes
 release_poll = register_release_notes(client, tree, GUILD, owner_only, lock)
 from activity import register as register_activity
 activity_poll = register_activity(client, tree, GUILD, owner_only, lock)
+from nordic import register as register_nordic
+register_nordic(tree, GUILD, owner_only, lock)
 if __name__ == "__main__":
     from archive import db
     token = os.environ.get("DISCORD_TOKEN", "").strip()
