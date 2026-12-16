@@ -4,6 +4,7 @@ import json
 import uuid
 import sqlite3
 import discord
+from layout import LAYOUT, STAFF
 from channel_compat import fetch_channels, channel_snapshot
 
 ARCHIVE = "📜・HELHEIM | LEGACY ARCHIVE"
@@ -66,9 +67,75 @@ async def original_overwrites(guild, row):
         result[target] = discord.PermissionOverwrite.from_pair(discord.Permissions(item["allow"]), discord.Permissions(item["deny"]))
     return result
 
+def category_order(channels):
+    result = []
+    for name in [x[0] for x in LAYOUT]+[STAFF[0]]:
+        matches = [c for c in channels if c.name == name]
+        if len(matches) != 1 or not isinstance(matches[0], discord.CategoryChannel):
+            raise ValueError("Missing or ambiguous Viking category: "+name)
+        result.append(matches[0])
+    return result
+
+def legacy_candidates(data):
+    names = {x[0] for x in LAYOUT} | {STAFF[0]}
+    protected = {c["id"] for c in data["channels"] if c["type"] == 4 and (c["name"] in names or c["name"].startswith(ARCHIVE))}
+    planned_names = {n for _, texts, voices in LAYOUT for n in (*texts, *voices)} | set(STAFF[1])
+    return [c for c in data["channels"] if c["type"] in (0,2)
+            and not c.get("unsupported") and c["parent"] not in protected
+            and c["name"] not in planned_names and "cheater" not in c["name"].casefold()]
+
 def register(server, owner_only, lock):
     async def reply(i, message):
         await i.followup.send(message[:1900], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+    @server.command(name="reorder-preview", description="Preview Viking category order")
+    async def reorder_preview(i: discord.Interaction):
+        if not await owner_only(i): return
+        await i.response.defer(ephemeral=True)
+        async with lock:
+            channels = await fetch_channels(i.guild)
+            ordered = category_order(channels)
+            data = snapshot(i.guild, channels)
+            data["reorder"] = [c.id for c in ordered]
+            key = save(i.guild, data)
+            await reply(i, "Order plan: "+key+"\n"+"\n".join(c.name for c in ordered))
+
+    @server.command(name="reorder", description="Move approved Viking categories above legacy categories")
+    async def reorder(i: discord.Interaction, backup_id: str, confirm: bool):
+        if not await owner_only(i): return
+        if not confirm:
+            await i.response.send_message("Confirmation required.", ephemeral=True)
+            return
+        await i.response.defer(ephemeral=True)
+        async with lock:
+            data = load(i.guild, backup_id)
+            channels = await fetch_channels(i.guild)
+            ordered = category_order(channels)
+            current = snapshot(i.guild, channels)
+            if data.get("reorder") != [c.id for c in ordered] or sorted(data["channels"],key=lambda c:c["id"]) != sorted(current["channels"],key=lambda c:c["id"]):
+                await reply(i, "Inventory changed or invalid plan. Run reorder-preview again.")
+                return
+            # Reverse insertion at position zero preserves the requested order.
+            for c in reversed(ordered):
+                await c.edit(position=0, reason="Approved Viking category order")
+            await reply(i, "Category reorder requested. No channels deleted or reparented. Verify sidebar order.")
+
+    @server.command(name="legacy-preview", description="Preview legacy text and voice channels for archive")
+    async def legacy_preview(i: discord.Interaction):
+        if not await owner_only(i): return
+        await i.response.defer(ephemeral=True)
+        async with lock:
+            channels = await fetch_channels(i.guild)
+            data = snapshot(i.guild, channels)
+            rows = legacy_candidates(data)
+            if not rows:
+                await reply(i, "No eligible legacy channels.")
+                return
+            rows = rows[:25]
+            data["selection"] = [r["id"] for r in rows]
+            key = save(i.guild, data)
+            lines = [r["name"][:40]+" ("+str(r["id"])+")" for r in rows]
+            await reply(i, "Archive plan "+key+" (up to 25 per batch; review every channel)\n"+"\n".join(lines)+"\nAdministrators retain access. Original categories remain.")
 
     @server.command(name="backup", description="Save current channel and role configuration")
     async def backup(i: discord.Interaction):
