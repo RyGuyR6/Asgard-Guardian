@@ -112,4 +112,6 @@ from community import register as register_community
 register_community(tree, GUILD, owner_only)
 from staff import register as register_staff
 register_staff(tree, GUILD, owner_only, lock)
+from permissions import register as register_permissions
+register_permissions(tree, GUILD, owner_only, lock)
 client.run(os.environ["DISCORD_TOKEN"])
