@@ -17,7 +17,8 @@ intents.presences = True
 
 class Guardian(discord.Client):
     async def setup_hook(self):
-        await tree.sync(guild=GUILD)
+        commands = await tree.sync(guild=GUILD)
+        logging.info('Synced %s commands to guild %s', len(commands), GUILD_ID)
         twitch_poll.start()
         youtube_poll.start()
         audit_poll.start()
@@ -26,7 +27,25 @@ class Guardian(discord.Client):
         activity_poll.start()
 
 client = Guardian(intents=intents)
-tree = app_commands.CommandTree(client)
+class GuardianTree(app_commands.CommandTree):
+    async def interaction_check(self, interaction):
+        logging.info("Command received: guild=%s command=%s", interaction.guild_id, (interaction.data or {}).get("name"))
+        return True
+
+    async def on_error(self, interaction, error):
+        logging.error("Command failed: %s", (interaction.data or {}).get("name"), exc_info=(type(error), error, error.__traceback__))
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.send_message("Guardian encountered a command error. Check deployment logs.", ephemeral=True)
+            except discord.HTTPException:
+                logging.exception("Could not send command error response")
+
+tree = GuardianTree(client)
+
+@client.event
+async def on_ready():
+    logging.info("Guardian ready: bot=%s guilds=%s configured=%s", client.user.id, [g.id for g in client.guilds], GUILD_ID)
+
 setup = app_commands.Group(name="setup", description="Owner-only server setup")
 server = app_commands.Group(name="server", description="Server inspection")
 
@@ -93,7 +112,9 @@ async def audit(i: discord.Interaction):
 
 @tree.command(name="health", guild=GUILD, description="Guardian connection health")
 async def health(i: discord.Interaction):
+    logging.info('Health response starting')
     await i.response.send_message(embed=discord.Embed(title="Asgard Guardian | Health", description=f"Gateway latency: {client.latency*1000:.0f} ms\nProcess uptime: {int(time.monotonic()-START)} seconds", color=THEME), ephemeral=True)
+    logging.info('Health response sent')
 
 from archive import register
 register(server, owner_only, lock)
