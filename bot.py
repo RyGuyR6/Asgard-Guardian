@@ -182,6 +182,8 @@ from activity import register as register_activity
 activity_poll = register_activity(client, tree, GUILD, owner_only, lock)
 from nordic import register as register_nordic
 register_nordic(tree, GUILD, owner_only, lock)
+from community_posts import register as register_community_posts
+register_community_posts(tree, GUILD, owner_only, lock)
 if __name__ == "__main__":
     from archive import db
     token = os.environ.get("DISCORD_TOKEN", "").strip()
