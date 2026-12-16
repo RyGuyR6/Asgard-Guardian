@@ -4,7 +4,7 @@ import json
 import uuid
 import sqlite3
 import discord
-from layout import LAYOUT, STAFF, canonical
+from layout import LAYOUT, STAFF, canonical, ALIASES
 from channel_compat import fetch_channels, channel_snapshot
 
 ARCHIVE = "📜・HELHEIM | LEGACY ARCHIVE"
@@ -92,6 +92,28 @@ def legacy_candidates(data):
             and not c.get("unsupported") and c["parent"] not in protected
             and canonical(c["name"]) not in planned_names and  "cheater" not in canonical(c["name"]).casefold()]
 
+def cleanup_plan(channels):
+    cats = category_order(channels)
+    def one(matches, label):
+        if len(matches)!=1:
+            raise ValueError("Missing or ambiguous "+label)
+        return matches[0]
+    def text_named(name):
+        return one([c for c in channels if isinstance(c,discord.TextChannel) and c.name==name],name)
+    memes = text_named("memes")
+    sentinel = text_named("r6-cheater-watch")
+    duplicate = one([c for c in channels if isinstance(c,discord.TextChannel) and canonical(c.name)=="cheater-watch" and c.category_id==cats[5].id],"duplicate Sentinel channel")
+    archive = one([c for c in channels if isinstance(c,discord.CategoryChannel) and c.name.startswith(ARCHIVE)],"legacy archive")
+    if archive.overwrites_for(archive.guild.default_role).view_channel is not False:
+        raise ValueError("Archive is not private.")
+    rows = [[duplicate.id,duplicate.name,"legacy-unused-cheater-watch",archive.id,True],
+            [memes.id,memes.name,ALIASES["memes"],cats[1].id,False],
+            [sentinel.id,sentinel.name,ALIASES["cheater-watch"],cats[5].id,False]]
+    for cid,old,new,parent,private in rows:
+        if any(c.id!=cid and c.id!=duplicate.id and c.name==new for c in channels):
+            raise ValueError("Name collision: "+new)
+    return rows
+
 def register(server, owner_only, lock):
     async def reply(i, message):
         await i.followup.send(message[:1900], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
@@ -145,6 +167,40 @@ def register(server, owner_only, lock):
             key = save(i.guild, data)
             lines = [r["name"][:40]+" ("+str(r["id"])+")" for r in rows]
             await reply(i, "Archive plan "+key+" (up to 25 per batch; review every channel)\n"+"\n".join(lines)+"\nAdministrators retain access. Original categories remain.")
+
+    @server.command(name="cleanup-preview", description="Preview original memes and Sentinel channel migration")
+    async def cleanup_preview(i: discord.Interaction):
+        if not await owner_only(i): return
+        await i.response.defer(ephemeral=True)
+        async with lock:
+            channels = await fetch_channels(i.guild)
+            rows = cleanup_plan(channels)
+            data = snapshot(i.guild, channels)
+            data["cleanup"] = rows
+            key = save(i.guild, data)
+            await reply(i, "Cleanup plan: "+key+"\n"+"\n".join(str(cid)+" "+old+" → "+new+" (destination "+str(parent)+")" for cid,old,new,parent,private in rows))
+
+    @server.command(name="cleanup", description="Apply approved original channel migration")
+    async def cleanup(i: discord.Interaction, backup_id: str, confirm: bool):
+        if not await owner_only(i): return
+        if not confirm:
+            await i.response.send_message("Confirmation required.", ephemeral=True)
+            return
+        await i.response.defer(ephemeral=True)
+        async with lock:
+            data = load(i.guild, backup_id)
+            channels = await fetch_channels(i.guild)
+            rows = cleanup_plan(channels)
+            current = snapshot(i.guild, channels)
+            before = {r["id"]:comparable_channel(r) for r in data["channels"]}
+            after = {r["id"]:comparable_channel(r) for r in current["channels"]}
+            if data.get("cleanup") != rows or any(before.get(cid)!=after.get(cid) for cid in {x for row in rows for x in (row[0],row[3])}):
+                await reply(i, "Plan changed; preview again.")
+                return
+            by_id = {c.id:c for c in channels}
+            for cid,old,new,parent,private in rows:
+                await by_id[cid].edit(name=new, category=by_id[parent], sync_permissions=private, reason="Approved legacy cleanup")
+            await reply(i, "Cleanup completed. Original channel IDs retained. Backup: "+backup_id+"; test Sentinel now.")
 
     @server.command(name="backup", description="Save current channel and role configuration")
     async def backup(i: discord.Interaction):
