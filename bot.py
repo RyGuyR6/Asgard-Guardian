@@ -100,4 +100,6 @@ from moderation import register as register_moderation
 register_moderation(tree, GUILD)
 from raid import register as register_raid
 register_raid(tree, GUILD, owner_only)
+from automod import register as register_automod
+register_automod(tree, GUILD, owner_only, lock)
 client.run(os.environ["DISCORD_TOKEN"])
