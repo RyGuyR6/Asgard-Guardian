@@ -1,5 +1,6 @@
 """Opt-in member lifecycle notifications and default roles."""
 import logging
+import hashlib
 import discord
 from discord import app_commands
 from archive import db
@@ -53,6 +54,24 @@ async def send(guild, channel_id, title, description, private=False):
     except discord.HTTPException:
         log.exception("Member notification failed")
 
+def eligible(member, guild):
+    return not member.bot and member.id != guild.owner_id and all(r.id == guild.id for r in member.roles) and len(member._roles) == 0
+
+def safe_resident(role, guild):
+    return (role is not None and role.name == "Resident" and not role.managed
+            and not role.is_default() and role.permissions.value == 0
+            and guild.me is not None and guild.me.guild_permissions.manage_roles
+            and role < guild.me.top_role)
+
+async def backfill_plan(guild):
+    roles = [r for r in await guild.fetch_roles() if r.name.casefold() == "resident"]
+    role = roles[0] if len(roles) == 1 else None
+    if not safe_resident(role, guild) or any(has_role_grants(c, role) for c in await fetch_channels(guild)):
+        return None, [], ""
+    ids = sorted([m.id async for m in guild.fetch_members(limit=None) if eligible(m, guild)])
+    code = hashlib.sha256(f"{guild.id}:{role.id}:{ids}".encode()).hexdigest()[:16]
+    return role, ids, code
+
 def register(client, tree, guild, owner_only, lock):
     group = app_commands.Group(name="members", description="Owner-only member automation")
 
@@ -75,6 +94,48 @@ def register(client, tree, guild, owner_only, lock):
                 return
             config(i.guild.id, tuple(str(x.id) if x else None for x in (welcome,logs,default_role)))
             await i.followup.send("Member automation saved. Omitted options disabled.", ephemeral=True)
+
+    @group.command(name="backfill-preview", description="Preview Resident assignment to members without roles")
+    async def backfill_preview(i: discord.Interaction):
+        if not await owner_only(i): return
+        await i.response.defer(ephemeral=True)
+        async with lock:
+            role, ids, code = await backfill_plan(i.guild)
+        if role is None:
+            await i.followup.send("A unique, manageable Resident role with zero permissions and no channel grants is required.", ephemeral=True)
+            return
+        names = ", ".join(f"<@{m}>" for m in ids[:30])
+        await i.followup.send(f"Eligible: {len(ids)} members. Role: {role.name}. Approval: {code}\\n{names}\\nShowing up to 30 members. No changes made.", ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+    @group.command(name="backfill", description="Assign Resident to existing members without roles")
+    async def backfill(i: discord.Interaction, approval_code: str, confirm: bool):
+        if not await owner_only(i): return
+        await i.response.defer(ephemeral=True)
+        if not confirm:
+            await i.followup.send("Confirmation required.", ephemeral=True)
+            return
+        async with lock:
+            role, ids, code = await backfill_plan(i.guild)
+            if role is None or code != approval_code:
+                await i.followup.send("Plan changed or unsafe. Run backfill-preview again.", ephemeral=True)
+                return
+            assigned = skipped = failed = 0
+            for member_id in ids:
+                try:
+                    member = await i.guild.fetch_member(member_id)
+                    if not eligible(member, i.guild):
+                        skipped += 1
+                        continue
+                    fresh = next((r for r in await i.guild.fetch_roles() if r.id == role.id), None)
+                    if not safe_resident(fresh, i.guild) or any(has_role_grants(c, fresh) for c in await fetch_channels(i.guild)):
+                        skipped += 1
+                        continue
+                    await member.add_roles(fresh, reason="Guardian approved Resident backfill", atomic=True)
+                    assigned += 1
+                except discord.HTTPException:
+                    failed += 1
+                    log.exception("Default role backfill failed for %s", member_id)
+            await i.followup.send(f"Assigned: {assigned}; skipped: {skipped}; failed: {failed}.", ephemeral=True)
 
     @group.command(name="status", description="Show member automation configuration")
     async def status(i: discord.Interaction):
