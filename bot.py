@@ -124,4 +124,6 @@ from security import register as register_security
 register_security(tree, GUILD, owner_only)
 from patchnotes import register as register_patchnotes
 patch_poll = register_patchnotes(client, tree, GUILD, owner_only, lock)
+from updates import register as register_updates
+register_updates(tree, GUILD, owner_only, lock)
 client.run(os.environ["DISCORD_TOKEN"])
