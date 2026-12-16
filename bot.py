@@ -13,6 +13,7 @@ START = time.monotonic()
 lock = asyncio.Lock()
 intents = discord.Intents.default()
 intents.members = True
+intents.presences = True
 
 class Guardian(discord.Client):
     async def setup_hook(self):
@@ -22,6 +23,7 @@ class Guardian(discord.Client):
         audit_poll.start()
         patch_poll.start()
         release_poll.start()
+        activity_poll.start()
 
 client = Guardian(intents=intents)
 tree = app_commands.CommandTree(client)
@@ -129,6 +131,8 @@ from updates import register as register_updates
 register_updates(tree, GUILD, owner_only, lock)
 from release_notes import register as register_release_notes
 release_poll = register_release_notes(client, tree, GUILD, owner_only, lock)
+from activity import register as register_activity
+activity_poll = register_activity(client, tree, GUILD, owner_only, lock)
 if __name__ == "__main__":
     from archive import db
     token = os.environ.get("DISCORD_TOKEN", "").strip()
