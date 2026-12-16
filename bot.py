@@ -19,6 +19,7 @@ class Guardian(discord.Client):
         await tree.sync(guild=GUILD)
         twitch_poll.start()
         youtube_poll.start()
+        audit_poll.start()
 
 client = Guardian(intents=intents)
 tree = app_commands.CommandTree(client)
@@ -116,4 +117,6 @@ from permissions import register as register_permissions
 register_permissions(tree, GUILD, owner_only, lock)
 from staff_access import register as register_staff_access
 register_staff_access(tree, GUILD, owner_only, lock)
+from audit_mirror import register as register_audit_mirror
+audit_poll = register_audit_mirror(client, tree, GUILD, owner_only, lock)
 client.run(os.environ["DISCORD_TOKEN"])
