@@ -79,6 +79,11 @@ def register(client, tree, guild, owner_only, lock):
     @client.event
     async def on_member_join(member):
         if member.guild.id != guild.id or member.bot: return
+        try:
+            from raid import observe
+            await observe(member)
+        except Exception:
+            log.exception("Raid observation failed")
         w,l,r = config(member.guild.id)
         outcome = "Default role disabled."
         if r:
