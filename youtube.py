@@ -83,6 +83,39 @@ def register(client,tree,guild,owner_only):
         if not await owner_only(i): return
         await i.response.send_message(("\n".join(f"{s}: <#{d}> | {'ready' if b else 'awaiting baseline'}" for s,d,b in watches(i.guild_id)) or "No watches.")[:1900],ephemeral=True)
 
+    @group.command(name="testalert",description="Send a labeled test for a watched YouTube channel")
+    async def testalert(i:discord.Interaction,source:str):
+        if not await owner_only(i): return
+        await i.response.defer(ephemeral=True)
+        try:
+            source=channel_id(source)
+            row=next((r for r in watches(i.guild_id) if r[0]==source),None)
+            if not row: raise ValueError("Register this channel with /youtube watch first.")
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
+                async with session.get("https://www.youtube.com/feeds/videos.xml",params={"channel_id":source}) as response:
+                    response.raise_for_status()
+                    data=bytearray()
+                    async for chunk in response.content.iter_chunked(65536):
+                        data.extend(chunk)
+                        if len(data)>1000000: raise ValueError("Feed too large.")
+                    entries=parse_feed(bytes(data))
+            if not any(r[:2]==row[:2] for r in watches(i.guild_id)): raise ValueError("Watch changed; retry.")
+            dest=await i.guild.fetch_channel(int(row[1]))
+            if not isinstance(dest,discord.TextChannel): raise ValueError("Destination is not a text channel.")
+            url="https://www.youtube.com/channel/"+source
+            description="Test only — no new upload is being announced."
+            if entries:
+                video,title=entries[0]
+                url="https://www.youtube.com/watch?v="+video
+                description+="\nSample upload: "+title[:3900]
+            embed=discord.Embed(title="⚔ TEST | YouTube upload notification",description=description,url=url,color=THEME)
+            await dest.send(embed=embed,allowed_mentions=discord.AllowedMentions.none())
+            await i.followup.send(f"Test delivered to {dest.mention}. Feed lookup succeeded.",ephemeral=True)
+        except ValueError as exc:
+            await i.followup.send(str(exc),ephemeral=True)
+        except (aiohttp.ClientError,TimeoutError,ET.ParseError,discord.HTTPException):
+            await i.followup.send("Test failed: check YouTube feed availability and channel permissions.",ephemeral=True)
+
     @tasks.loop(minutes=5)
     async def poll():
         g=client.get_guild(guild.id)
