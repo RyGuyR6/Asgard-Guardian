@@ -96,4 +96,6 @@ tree.add_command(setup, guild=GUILD)
 tree.add_command(server, guild=GUILD)
 from members import register as register_members
 register_members(client, tree, GUILD, owner_only, lock)
+from moderation import register as register_moderation
+register_moderation(tree, GUILD)
 client.run(os.environ["DISCORD_TOKEN"])
