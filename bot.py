@@ -12,6 +12,7 @@ GUILD = discord.Object(id=GUILD_ID)
 START = time.monotonic()
 lock = asyncio.Lock()
 intents = discord.Intents.default()
+intents.members = True
 
 class Guardian(discord.Client):
     async def setup_hook(self):
@@ -93,4 +94,6 @@ from roles import register as register_roles
 register_roles(tree, GUILD, owner_only, lock)
 tree.add_command(setup, guild=GUILD)
 tree.add_command(server, guild=GUILD)
+from members import register as register_members
+register_members(client, tree, GUILD, owner_only, lock)
 client.run(os.environ["DISCORD_TOKEN"])
