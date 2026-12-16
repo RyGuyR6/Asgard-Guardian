@@ -66,12 +66,12 @@ async def ping(i: discord.Interaction):
     await i.response.send_message("Pong!", ephemeral=True)
     logging.info("Ping response sent")
 
-setup = app_commands.Group(name="setup", description="Owner-only server setup")
+setup = app_commands.Group(name="setup", description="Administrator server setup")
 server = app_commands.Group(name="server", description="Server inspection")
 
 async def owner_only(i):
-    if i.guild_id != GUILD_ID or i.guild is None or i.user.id != i.guild.owner_id:
-        await i.response.send_message("Only the configured server owner can use this command.", ephemeral=True)
+    if i.guild_id != GUILD_ID or i.guild is None or not (i.user.id == i.guild.owner_id or i.permissions.administrator):
+        await i.response.send_message("Only administrators of the configured server can use this command.", ephemeral=True)
         return False
     return True
 
@@ -105,7 +105,7 @@ async def apply(i: discord.Interaction, confirm: bool):
                 if matches:
                     category = matches[0]
                 else:
-                    category = await i.guild.create_category(name, reason="Owner-approved Guardian setup")
+                    category = await i.guild.create_category(name, reason="Administrator-approved Guardian setup")
                     channels.append(category)
                     created.append(name)
                 for names, cls, factory in [(texts, discord.TextChannel, category.create_text_channel), (voices, discord.VoiceChannel, category.create_voice_channel)]:
@@ -115,7 +115,7 @@ async def apply(i: discord.Interaction, confirm: bool):
                             if not any(isinstance(c, cls) and c.category_id == category.id for c in existing):
                                 skipped.append(channel_name+" (existing elsewhere or different type)")
                             continue
-                        channel = await factory(channel_name, reason="Owner-approved Guardian setup")
+                        channel = await factory(channel_name, reason="Administrator-approved Guardian setup")
                         channels.append(channel)
                         created.append(channel_name)
         except discord.HTTPException as exc:
