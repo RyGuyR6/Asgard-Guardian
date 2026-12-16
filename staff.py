@@ -1,5 +1,6 @@
 """Conservative owner-approved staff category provisioning."""
 import discord
+from channel_compat import fetch_channels, channel_snapshot
 from discord import app_commands
 from layout import STAFF
 
@@ -31,7 +32,7 @@ def register(tree,guild,owner_only,lock):
         async with lock:
             created=[]
             try:
-                channels=await i.guild.fetch_channels()
+                channels=await fetch_channels(i.guild)
                 matches=[c for c in channels if c.name==STAFF[0]]
                 if len(matches)>1 or (matches and (not isinstance(matches[0],discord.CategoryChannel) or not restricted(matches[0]))):
                     raise ValueError("Existing staff category ambiguous or not restricted.")
