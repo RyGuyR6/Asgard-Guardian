@@ -89,6 +89,8 @@ async def health(i: discord.Interaction):
 
 from archive import register
 register(server, owner_only, lock)
+from roles import register as register_roles
+register_roles(tree, GUILD, owner_only, lock)
 tree.add_command(setup, guild=GUILD)
 tree.add_command(server, guild=GUILD)
 client.run(os.environ["DISCORD_TOKEN"])
