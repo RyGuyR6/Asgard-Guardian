@@ -22,3 +22,9 @@ for (cat, texts, voices), rune in zip((*LAYOUT, (*STAFF, ())), "ᛟᚠᛏᛟᛒ�
 _REVERSE = {v:k for k,v in ALIASES.items()}
 def canonical(name):
     return _REVERSE.get(name, name)
+
+# Retain old small-cap aliases so existing installations can migrate in place.
+for _cat in [x[0] for x in LAYOUT] + [STAFF[0]]:
+    _bold = _cat.translate(str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "𝗔𝗕𝗖𝗗𝗘𝗙𝗚𝗛𝗜𝗝𝗞𝗟𝗠𝗡𝗢𝗣𝗤𝗥𝗦𝗧𝗨𝗩𝗪𝗫𝗬𝗭"))
+    ALIASES[_cat] = _bold
+    _REVERSE[_bold] = _cat
