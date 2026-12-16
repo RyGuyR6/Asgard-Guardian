@@ -6,7 +6,7 @@ from discord import app_commands
 from discord.ext import tasks
 from archive import db
 from members import private_log
-from layout import THEME
+from layout import THEME, canonical
 
 def state(guild,update=None):
     with db() as c:
@@ -28,7 +28,7 @@ def register(client,tree,guild,owner_only,lock):
         async with lock:
             if channel:
                 current=await i.guild.fetch_channel(channel.id)
-                if not isinstance(current,discord.TextChannel) or current.name!="change-log" or not private_log(current):
+                if not isinstance(current,discord.TextChannel) or canonical(current.name)!="change-log" or not private_log(current):
                     await i.followup.send("Choose the restricted change-log channel.",ephemeral=True)
                     return
             state(i.guild_id,(channel.id if channel else 0,""))
@@ -44,7 +44,7 @@ def register(client,tree,guild,owner_only,lock):
                 channel,last=state(g.id)
                 if not channel or last==revision:return
                 dest=await g.fetch_channel(channel)
-                if not isinstance(dest,discord.TextChannel) or dest.name!="change-log" or not private_log(dest):return
+                if not isinstance(dest,discord.TextChannel) or canonical(dest.name)!="change-log" or not private_log(dest):return
                 message=os.getenv("RAILWAY_GIT_COMMIT_MESSAGE","").strip()
                 e=discord.Embed(title="Asgard Guardian | Deployment update",description=(message[:1500] or "New deployed revision detected."),color=THEME,timestamp=discord.utils.utcnow())
                 e.add_field(name="Revision",value=revision[:64])
