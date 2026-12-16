@@ -1,5 +1,6 @@
 THEME = 0x9333EA
 LAYOUT = (
+    ("📜・MIMIR | PATCH NOTES", ("league-patch-notes", "siege-patch-notes", "madden-patch-notes"), ()),
     ("🏰・ASGARD | THE GATES", ("welcome", "rules", "choose-your-roles", "announcements"), ()),
     ("⚔️・VALHALLA | THE GREAT HALL", ("general-chat", "introductions", "memes", "clips-and-highlights"), ()),
     ("🛡️・MIDGARD | GAMING", ("rainbow-six-siege", "league-of-legends", "other-games", "looking-for-group"), ()),
