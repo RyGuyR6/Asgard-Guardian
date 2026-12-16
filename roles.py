@@ -58,4 +58,6 @@ def register(tree, guild, owner_only, lock):
             except discord.HTTPException:
                 await i.followup.send("Setup stopped. Created: "+(", ".join(created) or "None")+". Run a fresh preview before retrying.", ephemeral=True)
 
+    from role_management import register as register_management
+    register_management(group, owner_only, lock)
     tree.add_command(group, guild=guild)
