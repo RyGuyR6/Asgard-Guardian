@@ -108,4 +108,6 @@ from twitch import register as register_twitch
 twitch_poll = register_twitch(client, tree, GUILD, owner_only)
 from youtube import register as register_youtube
 youtube_poll = register_youtube(client, tree, GUILD, owner_only)
+from community import register as register_community
+register_community(tree, GUILD, owner_only)
 client.run(os.environ["DISCORD_TOKEN"])
