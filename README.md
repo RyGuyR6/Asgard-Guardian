@@ -2,7 +2,7 @@
 Private server administration and community automation for Asgard.
 
 ## Railway deployment (test server first)
-1. Create a separate Discord application and bot. Enable Server Members Intent in the Developer Portal. Keep the token secret.
+1. Create a separate Discord application and bot. Enable Server Members Intent and Presence Intent in the Developer Portal. Keep the token secret.
 2. Invite the bot to a disposable test server using bot and applications.commands scopes and Administrator permission. The actual server owner must run owner-only commands.
 3. Create a separate Railway service from this repository's main branch. Enable automatic deployments from main; use one replica. Do not reuse Sentinel's service or database.
 4. Attach a persistent volume mounted at /data before starting the service.
@@ -24,3 +24,5 @@ Merge reviewed PRs into main to trigger Railway redeployment when configured. Us
 
 ## Limitations
 Configuration snapshots are not message exports or complete role backups. Partial Discord operations may require manual recovery. Publisher HTML patch detection needs live verification. Railway hosting and volume costs depend on usage. Never commit tokens.
+
+Activity tracking is opt-in via /activity configure. Inform members before enabling. Reports are owner-only and restricted to inactive-members; timestamps are observations, not login records. No message content is stored. Disable tracking to clear observed timestamps. No automatic kicks.
