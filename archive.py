@@ -4,7 +4,7 @@ import json
 import uuid
 import sqlite3
 import discord
-from layout import LAYOUT, STAFF
+from layout import LAYOUT, STAFF, canonical
 from channel_compat import fetch_channels, channel_snapshot
 
 ARCHIVE = "📜・HELHEIM | LEGACY ARCHIVE"
@@ -48,7 +48,7 @@ def selected(payload, ids):
     rows = [c for c in payload["channels"] if c["id"] in wanted]
     if len(rows) != len(wanted) or any(c.get("unsupported") or c["type"] not in (0, 2) for c in rows):
         raise ValueError("Only existing text and voice channels are supported.")
-    if any(c["name"] == "cheater-watch" for c in rows):
+    if any(canonical(c["name"]) == "cheater-watch" for c in rows):
         raise ValueError("Sentinel channel is protected.")
     return rows
 
@@ -70,7 +70,7 @@ async def original_overwrites(guild, row):
 def category_order(channels):
     result = []
     for name in [x[0] for x in LAYOUT]+[STAFF[0]]:
-        matches = [c for c in channels if c.name == name]
+        matches = [c for c in channels if canonical(c.name) == name]
         if len(matches) != 1 or not isinstance(matches[0], discord.CategoryChannel):
             raise ValueError("Missing or ambiguous Viking category: "+name)
         result.append(matches[0])
@@ -78,11 +78,11 @@ def category_order(channels):
 
 def legacy_candidates(data):
     names = {x[0] for x in LAYOUT} | {STAFF[0]}
-    protected = {c["id"] for c in data["channels"] if c["type"] == 4 and (c["name"] in names or c["name"].startswith(ARCHIVE))}
+    protected = {c["id"] for c in data["channels"] if c["type"] == 4 and (canonical(c["name"]) in names or c["name"].startswith(ARCHIVE))}
     planned_names = {n for _, texts, voices in LAYOUT for n in (*texts, *voices)} | set(STAFF[1])
     return [c for c in data["channels"] if c["type"] in (0,2)
             and not c.get("unsupported") and c["parent"] not in protected
-            and c["name"] not in planned_names and "cheater" not in c["name"].casefold()]
+            and canonical(c["name"]) not in planned_names and  "cheater" not in canonical(c["name"]).casefold()]
 
 def register(server, owner_only, lock):
     async def reply(i, message):

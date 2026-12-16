@@ -6,7 +6,7 @@ import discord
 from channel_compat import fetch_channels, channel_snapshot
 from discord import app_commands
 from archive import db,save,snapshot
-from layout import LAYOUT,STAFF
+from layout import LAYOUT,STAFF, canonical
 from staff import overwrites
 from members import private_log
 
@@ -14,7 +14,7 @@ def plan(channels):
     actions=[]
     conflicts=[]
     for name,texts,voices,private in [(*x,False) for x in LAYOUT]+[(STAFF[0],STAFF[1],(),True)]:
-        cats=[c for c in channels if c.name==name]
+        cats=[c for c in channels if canonical(c.name)==name]
         if len(cats)>1 or (cats and (not isinstance(cats[0],discord.CategoryChannel) or (private and not private_log(cats[0])))):
             conflicts.append(name)
             continue
@@ -22,7 +22,7 @@ def plan(channels):
         if not cat:actions.append((name,None,"category",private))
         for names,kind,cls in [(texts,"text",discord.TextChannel),(voices,"voice",discord.VoiceChannel)]:
             for n in names:
-                matches=[c for c in channels if c.name==n]
+                matches=[c for c in channels if canonical(c.name)==n]
                 if not matches:actions.append((name,n,kind,private))
                 elif len(matches)!=1 or not cat or not isinstance(matches[0],cls) or matches[0].category_id!=cat.id:
                     conflicts.append(n)
@@ -69,7 +69,7 @@ def register(tree,guild,owner_only,lock):
                     return
                 backup=save(i.guild,snapshot(i.guild,channels))
                 history(i.guild_id,"Started update; backup "+backup)
-                cats={c.name:c for c in channels if isinstance(c,discord.CategoryChannel)}
+                cats={canonical(c.name):c for c in channels if isinstance(c,discord.CategoryChannel)}
                 for cat,n,kind,private in actions:
                     kwargs={"overwrites":overwrites(i.guild)} if private else {}
                     if kind=="category":

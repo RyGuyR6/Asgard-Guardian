@@ -9,7 +9,7 @@ from discord import app_commands
 from discord.ext import tasks
 from archive import db
 from members import private_log
-from layout import THEME
+from layout import THEME, canonical
 
 def settings(guild,channel=None):
     with db() as c:
@@ -89,7 +89,7 @@ def register(client,tree,guild,owner_only,lock):
         async with lock:
             if channel:
                 dest=await i.guild.fetch_channel(channel.id)
-                if not isinstance(dest,discord.TextChannel) or dest.name!="inactive-members" or not private_log(dest):
+                if not isinstance(dest,discord.TextChannel) or canonical(dest.name)!="inactive-members" or not private_log(dest):
                     await i.followup.send("Select the restricted inactive-members channel.",ephemeral=True)
                     return
             settings(i.guild_id,channel.id if channel else 0)
@@ -140,7 +140,7 @@ def register(client,tree,guild,owner_only,lock):
             async with lock:
                 if settings(g.id)[0]!=channel:return
                 dest=await g.fetch_channel(channel)
-                if isinstance(dest,discord.TextChannel) and dest.name=="inactive-members" and private_log(dest):
+                if isinstance(dest,discord.TextChannel) and canonical(dest.name)=="inactive-members" and private_log(dest):
                     await dest.send(embed=discord.Embed(title="Heimdall | Inactivity report",description=msg,color=THEME),allowed_mentions=discord.AllowedMentions.none())
         except Exception:logging.exception("Activity report failed")
     @poll.before_loop

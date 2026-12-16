@@ -2,7 +2,7 @@
 import discord
 from channel_compat import fetch_channels, channel_snapshot
 from discord import app_commands
-from layout import STAFF
+from layout import STAFF, canonical
 
 def overwrites(guild):
     if guild.me is None:
@@ -33,13 +33,13 @@ def register(tree,guild,owner_only,lock):
             created=[]
             try:
                 channels=await fetch_channels(i.guild)
-                matches=[c for c in channels if c.name==STAFF[0]]
+                matches=[c for c in channels if canonical(c.name)==STAFF[0]]
                 if len(matches)>1 or (matches and (not isinstance(matches[0],discord.CategoryChannel) or not restricted(matches[0]))):
                     raise ValueError("Existing staff category ambiguous or not restricted.")
                 category=matches[0] if matches else await i.guild.create_category(STAFF[0],overwrites=overwrites(i.guild),reason="Owner-approved private staff area")
                 if not matches: created.append(category.name)
                 for name in STAFF[1]:
-                    existing=[c for c in channels if c.name==name]
+                    existing=[c for c in channels if canonical(c.name)==name]
                     if existing:
                         if len(existing)!=1 or not isinstance(existing[0],discord.TextChannel) or existing[0].category_id!=category.id or not restricted(existing[0]):
                             raise ValueError("Existing channel conflict: "+name)
