@@ -110,4 +110,6 @@ from youtube import register as register_youtube
 youtube_poll = register_youtube(client, tree, GUILD, owner_only)
 from community import register as register_community
 register_community(tree, GUILD, owner_only)
+from staff import register as register_staff
+register_staff(tree, GUILD, owner_only, lock)
 client.run(os.environ["DISCORD_TOKEN"])
