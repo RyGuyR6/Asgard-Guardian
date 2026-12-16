@@ -87,6 +87,8 @@ async def audit(i: discord.Interaction):
 async def health(i: discord.Interaction):
     await i.response.send_message(embed=discord.Embed(title="Asgard Guardian | Health", description=f"Gateway latency: {client.latency*1000:.0f} ms\nProcess uptime: {int(time.monotonic()-START)} seconds", color=THEME), ephemeral=True)
 
+from archive import register
+register(server, owner_only, lock)
 tree.add_command(setup, guild=GUILD)
 tree.add_command(server, guild=GUILD)
 client.run(os.environ["DISCORD_TOKEN"])
