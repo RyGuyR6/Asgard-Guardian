@@ -4,6 +4,7 @@ import discord
 from discord import app_commands
 from archive import db
 from layout import THEME
+from channel_compat import fetch_channels, UnknownChannel
 
 log = logging.getLogger(__name__)
 
@@ -20,6 +21,12 @@ def safe_default(role, guild):
             and not role.is_default() and role.permissions.value == 0
             and guild.me is not None and guild.me.guild_permissions.manage_roles
             and role < guild.me.top_role)
+
+def has_role_grants(channel, role):
+    if isinstance(channel, UnknownChannel):
+        return any(int(o["type"]) == 0 and int(o["id"]) == role.id and int(o["allow"]) != 0
+                   for o in channel.raw.get("permission_overwrites", []))
+    return channel.overwrites_for(role).pair()[0].value != 0
 
 def private_log(channel):
     # Conservative: require explicit everyone denial and no non-admin human grants.
@@ -63,7 +70,7 @@ def register(client, tree, guild, owner_only, lock):
             if default_role and not safe_default(default_role,i.guild):
                 await i.followup.send("Select a manageable New Arrival role with zero explicit permissions.", ephemeral=True)
                 return
-            if default_role and any(c.overwrites_for(default_role).pair()[0].value for c in await i.guild.fetch_channels()):
+            if default_role and any(has_role_grants(c, default_role) for c in await fetch_channels(i.guild)):
                 await i.followup.send("Default role has channel-specific grants; review manually.", ephemeral=True)
                 return
             config(i.guild.id, tuple(str(x.id) if x else None for x in (welcome,logs,default_role)))
@@ -90,8 +97,8 @@ def register(client, tree, guild, owner_only, lock):
             try:
                 roles = await member.guild.fetch_roles()
                 role = next((x for x in roles if x.id == r),None)
-                channels = await member.guild.fetch_channels()
-                if safe_default(role,member.guild) and not any(c.overwrites_for(role).pair()[0].value for c in channels):
+                channels = await fetch_channels(member.guild)
+                if safe_default(role,member.guild) and not any(has_role_grants(c, role) for c in channels):
                     await member.add_roles(role,reason="Guardian configured default role")
                     outcome = "Default role assigned."
                 else:
