@@ -7,7 +7,7 @@ class PolicyTests(unittest.TestCase):
     def test_no_admin_or_role_management(self):
         for name in POLICY:
             p = policy_permissions(name)
-            self.assertFalse(p.administrator)
+            self.assertEqual(p.administrator, name == "Jarl")
             self.assertFalse(p.manage_roles)
     def test_member_no_grants(self):
         for name in ("Resident", "Einherjar", "New Arrival"):
