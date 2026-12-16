@@ -5,7 +5,7 @@ from layout import STAFF
 from role_management import validate_role,policy_permissions
 
 def eligible(role):
-    return role.name in ("Jarl","Valkyrie") and role.permissions.value==policy_permissions(role.name).value
+    return role.name == "Valkyrie" and role.permissions.value==policy_permissions(role.name).value
 
 def register(tree,guild,owner_only,lock):
     group=app_commands.Group(name="staffaccess",description="Owner-approved staff chat access")
@@ -22,7 +22,7 @@ def register(tree,guild,owner_only,lock):
                 current=next((r for r in roles if r.id==role.id),None)
                 if current is None: raise ValueError("Role missing.")
                 validate_role(i.guild,current,roles)
-                if not eligible(current): raise ValueError("Apply reviewed staff permission policy first.")
+                if not eligible(current): raise ValueError("Only policy-compliant Valkyrie needs this grant; Administrator already bypasses channel restrictions.")
                 channels=await i.guild.fetch_channels()
                 matches=[c for c in channels if isinstance(c,discord.TextChannel) and c.name=="staff-chat" and c.category and c.category.name==STAFF[0]]
                 if len(matches)!=1: raise ValueError("Expected exactly one staff-chat in the staff category.")

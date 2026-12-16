@@ -3,8 +3,8 @@ import discord
 from discord import app_commands
 
 ASSIGNABLE = ("Jarl", "Valkyrie", "Einherjar", "Resident", "New Arrival")
-# Explicit grants only. Jarl does not receive Administrator or Manage Roles.
-POLICY = {"Jarl": ("manage_channels", "manage_messages", "moderate_members", "view_audit_log"),
+# Jarl is explicitly designated Administrator by the owner.
+POLICY = {"Jarl": ("administrator",),
           "Valkyrie": ("manage_messages", "moderate_members"),
           "Einherjar": (), "Resident": (), "New Arrival": ()}
 
@@ -37,7 +37,7 @@ def register(group, owner_only, lock):
                     raise ValueError("Bot and owner assignments are excluded.")
                 if target.top_role >= i.guild.me.top_role:
                     raise ValueError("Target is above Guardian in the hierarchy.")
-                if not remove and current.permissions.value & ~policy_permissions(current.name).value:
+                if not remove and current.name != "Jarl" and current.permissions.value & ~policy_permissions(current.name).value:
                     raise ValueError("Role has permissions outside the proposed policy. Review manually.")
                 if remove:
                     await target.remove_roles(current, reason=f"Guardian owner {i.user.id}")
