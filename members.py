@@ -57,11 +57,16 @@ async def send(guild, channel_id, title, description, private=False):
 def eligible(member, guild):
     return not member.bot and member.id != guild.owner_id and all(r.id == guild.id for r in member.roles) and len(member._roles) == 0
 
+def safe_resident(role, guild):
+    return (role is not None and role.name == "Resident" and not role.managed
+            and not role.is_default() and role.permissions.value == 0
+            and guild.me is not None and guild.me.guild_permissions.manage_roles
+            and role < guild.me.top_role)
+
 async def backfill_plan(guild):
-    _, _, role_id = config(guild.id)
-    roles = await guild.fetch_roles()
-    role = next((r for r in roles if r.id == role_id), None)
-    if not safe_default(role, guild) or any(has_role_grants(c, role) for c in await fetch_channels(guild)):
+    roles = [r for r in await guild.fetch_roles() if r.name.casefold() == "resident"]
+    role = roles[0] if len(roles) == 1 else None
+    if not safe_resident(role, guild) or any(has_role_grants(c, role) for c in await fetch_channels(guild)):
         return None, [], ""
     ids = sorted([m.id async for m in guild.fetch_members(limit=None) if eligible(m, guild)])
     code = hashlib.sha256(f"{guild.id}:{role.id}:{ids}".encode()).hexdigest()[:16]
@@ -90,19 +95,19 @@ def register(client, tree, guild, owner_only, lock):
             config(i.guild.id, tuple(str(x.id) if x else None for x in (welcome,logs,default_role)))
             await i.followup.send("Member automation saved. Omitted options disabled.", ephemeral=True)
 
-    @group.command(name="backfill-preview", description="Preview default role assignment to members without roles")
+    @group.command(name="backfill-preview", description="Preview Resident assignment to members without roles")
     async def backfill_preview(i: discord.Interaction):
         if not await owner_only(i): return
         await i.response.defer(ephemeral=True)
         async with lock:
             role, ids, code = await backfill_plan(i.guild)
         if role is None:
-            await i.followup.send("Configure a safe New Arrival default role first.", ephemeral=True)
+            await i.followup.send("A unique, manageable Resident role with zero permissions and no channel grants is required.", ephemeral=True)
             return
         names = ", ".join(f"<@{m}>" for m in ids[:30])
         await i.followup.send(f"Eligible: {len(ids)} members. Role: {role.name}. Approval: {code}\\n{names}\\nShowing up to 30 members. No changes made.", ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
-    @group.command(name="backfill", description="Assign configured default role to members without roles")
+    @group.command(name="backfill", description="Assign Resident to existing members without roles")
     async def backfill(i: discord.Interaction, approval_code: str, confirm: bool):
         if not await owner_only(i): return
         await i.response.defer(ephemeral=True)
@@ -122,10 +127,10 @@ def register(client, tree, guild, owner_only, lock):
                         skipped += 1
                         continue
                     fresh = next((r for r in await i.guild.fetch_roles() if r.id == role.id), None)
-                    if not safe_default(fresh, i.guild) or any(has_role_grants(c, fresh) for c in await fetch_channels(i.guild)):
+                    if not safe_resident(fresh, i.guild) or any(has_role_grants(c, fresh) for c in await fetch_channels(i.guild)):
                         skipped += 1
                         continue
-                    await member.add_roles(fresh, reason="Guardian approved default role backfill", atomic=True)
+                    await member.add_roles(fresh, reason="Guardian approved Resident backfill", atomic=True)
                     assigned += 1
                 except discord.HTTPException:
                     failed += 1
