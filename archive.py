@@ -67,6 +67,9 @@ async def original_overwrites(guild, row):
         result[target] = discord.PermissionOverwrite.from_pair(discord.Permissions(item["allow"]), discord.Permissions(item["deny"]))
     return result
 
+def category_inventory(data):
+    return sorted([[c["id"], c["name"], c["position"]] for c in data["channels"] if c["type"] == 4], key=lambda c:c[0])
+
 def category_order(channels):
     result = []
     for name in [x[0] for x in LAYOUT]+[STAFF[0]]:
@@ -97,6 +100,7 @@ def register(server, owner_only, lock):
             ordered = category_order(channels)
             data = snapshot(i.guild, channels)
             data["reorder"] = [c.id for c in ordered]
+            data["category_inventory"] = category_inventory(data)
             key = save(i.guild, data)
             await reply(i, "Order plan: "+key+"\n"+"\n".join(c.name for c in ordered))
 
@@ -112,7 +116,7 @@ def register(server, owner_only, lock):
             channels = await fetch_channels(i.guild)
             ordered = category_order(channels)
             current = snapshot(i.guild, channels)
-            if data.get("reorder") != [c.id for c in ordered] or sorted(data["channels"],key=lambda c:c["id"]) != sorted(current["channels"],key=lambda c:c["id"]):
+            if data.get("reorder") != [c.id for c in ordered] or data.get("category_inventory") != category_inventory(current):
                 await reply(i, "Inventory changed or invalid plan. Run reorder-preview again.")
                 return
             # Reverse insertion at position zero preserves the requested order.
