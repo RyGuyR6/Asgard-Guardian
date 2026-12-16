@@ -1,0 +1,92 @@
+import os
+import logging
+import time
+import asyncio
+import discord
+from discord import app_commands
+from layout import LAYOUT, STAFF, THEME
+
+logging.basicConfig(level=logging.INFO)
+GUILD_ID = int(os.environ["DISCORD_GUILD_ID"])
+GUILD = discord.Object(id=GUILD_ID)
+START = time.monotonic()
+lock = asyncio.Lock()
+intents = discord.Intents.default()
+
+class Guardian(discord.Client):
+    async def setup_hook(self):
+        await tree.sync(guild=GUILD)
+
+client = Guardian(intents=intents)
+tree = app_commands.CommandTree(client)
+setup = app_commands.Group(name="setup", description="Owner-only server setup")
+server = app_commands.Group(name="server", description="Server inspection")
+
+async def owner_only(i):
+    if i.guild_id != GUILD_ID or i.guild is None or i.user.id != i.guild.owner_id:
+        await i.response.send_message("Only the configured server owner can use this command.", ephemeral=True)
+        return False
+    return True
+
+@setup.command(name="preview", description="Preview proposed layout; no changes")
+async def preview(i: discord.Interaction):
+    if not await owner_only(i): return
+    e = discord.Embed(title="Asgard Guardian | Layout preview", color=THEME)
+    for category, texts, voices in LAYOUT:
+        e.add_field(name=category, value="\n".join(["# "+x for x in texts]+["Voice: "+x for x in voices]), inline=False)
+    e.add_field(name=STAFF[0], value="Deferred until staff permissions are approved.", inline=False)
+    e.set_footer(text="Existing channels are preserved; no roles or permissions are changed.")
+    await i.response.send_message(embed=e, ephemeral=True)
+
+@setup.command(name="apply", description="Create missing public-layout channels only")
+async def apply(i: discord.Interaction, confirm: bool):
+    if not await owner_only(i): return
+    if not confirm:
+        await i.response.send_message("Run preview first, then explicitly confirm.", ephemeral=True)
+        return
+    await i.response.defer(ephemeral=True)
+    async with lock:
+        created = []
+        skipped = []
+        try:
+            channels = await i.guild.fetch_channels()
+            for name, texts, voices in LAYOUT:
+                matches = [c for c in channels if isinstance(c, discord.CategoryChannel) and c.name == name]
+                if len(matches) > 1:
+                    skipped.append(name+" (ambiguous)")
+                    continue
+                if matches:
+                    category = matches[0]
+                else:
+                    category = await i.guild.create_category(name, reason="Owner-approved Guardian setup")
+                    channels.append(category)
+                    created.append(name)
+                for names, cls, factory in [(texts, discord.TextChannel, category.create_text_channel), (voices, discord.VoiceChannel, category.create_voice_channel)]:
+                    for channel_name in names:
+                        existing = [c for c in channels if c.name == channel_name]
+                        if existing:
+                            if not any(isinstance(c, cls) and c.category_id == category.id for c in existing):
+                                skipped.append(channel_name+" (existing elsewhere or different type)")
+                            continue
+                        channel = await factory(channel_name, reason="Owner-approved Guardian setup")
+                        channels.append(channel)
+                        created.append(channel_name)
+        except discord.HTTPException as exc:
+            logging.warning("Setup stopped: %s", exc)
+            skipped.append("Setup stopped after partial changes; review and retry.")
+        await i.followup.send("Created: "+str(len(created))+"\n"+("\n".join(created) or "None")+"\nReview: "+("\n".join(skipped) or "None"), ephemeral=True)
+
+@server.command(name="audit", description="Inspect roles and channel counts")
+async def audit(i: discord.Interaction):
+    if not await owner_only(i): return
+    roles = sorted(i.guild.roles, key=lambda r:r.position, reverse=True)
+    lines = [f"{r.name}: {r.id} | permissions={r.permissions.value}" for r in roles]
+    await i.response.send_message(f"Channels: {len(i.guild.channels)} | Roles: {len(roles)}\n"+("\n".join(lines))[:1700], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+@tree.command(name="health", guild=GUILD, description="Guardian connection health")
+async def health(i: discord.Interaction):
+    await i.response.send_message(embed=discord.Embed(title="Asgard Guardian | Health", description=f"Gateway latency: {client.latency*1000:.0f} ms\nProcess uptime: {int(time.monotonic()-START)} seconds", color=THEME), ephemeral=True)
+
+tree.add_command(setup, guild=GUILD)
+tree.add_command(server, guild=GUILD)
+client.run(os.environ["DISCORD_TOKEN"])
