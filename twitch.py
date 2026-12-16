@@ -69,6 +69,37 @@ def register(client,tree,guild,owner_only):
         ready=bool(os.getenv("TWITCH_CLIENT_ID") and os.getenv("TWITCH_CLIENT_SECRET"))
         await i.response.send_message(("API credentials configured: "+str(ready)+"\n"+"\n".join(f"{u}: <#{c}>" for u,c,_ in rows))[:1900],ephemeral=True)
 
+    @group.command(name="testalert",description="Send a labeled test for a watched Twitch streamer")
+    async def testalert(i:discord.Interaction,username:str):
+        if not await owner_only(i): return
+        await i.response.defer(ephemeral=True)
+        try:
+            login=normalize(username)
+            row=next((r for r in subscriptions(i.guild_id) if r[0]==login),None)
+            if not row: raise ValueError("Register this streamer with /twitch watch first.")
+            cid=os.getenv("TWITCH_CLIENT_ID")
+            secret=os.getenv("TWITCH_CLIENT_SECRET")
+            if not cid or not secret: raise ValueError("Twitch credentials are missing.")
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as session:
+                async with session.post("https://id.twitch.tv/oauth2/token",data={"client_id":cid,"client_secret":secret,"grant_type":"client_credentials"}) as response:
+                    response.raise_for_status()
+                    access=(await response.json())["access_token"]
+                async with session.get("https://api.twitch.tv/helix/users",params={"login":login},headers={"Client-Id":cid,"Authorization":"Bearer "+access}) as response:
+                    response.raise_for_status()
+                    users=(await response.json())["data"]
+            if not users: raise ValueError("Twitch account not found.")
+            if not any(r[:2]==row[:2] for r in subscriptions(i.guild_id)): raise ValueError("Watch changed; retry.")
+            dest=await i.guild.fetch_channel(int(row[1]))
+            if not isinstance(dest,discord.TextChannel): raise ValueError("Destination is not a text channel.")
+            embed=discord.Embed(title=f"⚔ TEST | {login} live notification",description="Test only — this does not indicate a live stream.",url="https://www.twitch.tv/"+login,color=THEME)
+            if users[0].get("profile_image_url"): embed.set_thumbnail(url=users[0]["profile_image_url"])
+            await dest.send(embed=embed,allowed_mentions=discord.AllowedMentions.none())
+            await i.followup.send(f"Test delivered to {dest.mention}. Twitch profile lookup succeeded.",ephemeral=True)
+        except ValueError as exc:
+            await i.followup.send(str(exc),ephemeral=True)
+        except (aiohttp.ClientError,TimeoutError,KeyError,discord.HTTPException):
+            await i.followup.send("Test failed: check Twitch credentials, API access and channel permissions.",ephemeral=True)
+
     @tasks.loop(minutes=2)
     async def poll():
         nonlocal token
