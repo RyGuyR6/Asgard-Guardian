@@ -4,7 +4,7 @@ from channel_compat import fetch_channels, channel_snapshot
 from discord import app_commands
 from roles import ROLES
 from role_management import policy_permissions
-from layout import STAFF
+from layout import STAFF, canonical
 from members import private_log
 
 def role_findings(roles,bot_role,administrator):
@@ -43,11 +43,11 @@ def register(tree,guild,owner_only):
             me=await g.fetch_member(i.client.user.id)
             findings=role_findings(roles,me.top_role,me.guild_permissions.administrator)
             channels=await fetch_channels(g)
-            cats=[c for c in channels if isinstance(c,discord.CategoryChannel) and c.name==STAFF[0]]
+            cats=[c for c in channels if isinstance(c,discord.CategoryChannel) and canonical(c.name)==STAFF[0]]
             if len(cats)!=1: findings.append("Staff category missing or ambiguous.")
             else:
                 for name in STAFF[1]:
-                    matches=[c for c in channels if isinstance(c,discord.TextChannel) and c.name==name and c.category_id==cats[0].id]
+                    matches=[c for c in channels if isinstance(c,discord.TextChannel) and canonical(c.name)==name and c.category_id==cats[0].id]
                     if len(matches)!=1:
                         findings.append(f"{name}: missing or ambiguous.")
                         continue
