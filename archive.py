@@ -38,6 +38,14 @@ def load(guild, key):
         raise ValueError("Backup not found.")
     return json.loads(row[0])
 
+def migration_status(guild,key,phase=None):
+    with db() as con:
+        con.execute("CREATE TABLE IF NOT EXISTS migration_status (guild TEXT, backup TEXT, phase TEXT, PRIMARY KEY(guild,backup))")
+        if phase is not None:
+            con.execute("INSERT OR REPLACE INTO migration_status VALUES (?,?,?)",(str(guild),key,phase))
+        row=con.execute("SELECT phase FROM migration_status WHERE guild=? AND backup=?",(str(guild),key)).fetchone()
+    return row[0] if row else "not started"
+
 def selected(payload, ids):
     wanted = {int(x.strip()) for x in ids.split(",") if x.strip()}
     if not wanted or len(wanted) > 50:
@@ -98,6 +106,22 @@ def register(server, owner_only, lock):
             except ValueError as e:
                 await reply(i, str(e))
 
+    @server.command(name="migration-status", description="Inspect migration progress and current channel locations")
+    async def status(i: discord.Interaction, backup_id: str):
+        if not await owner_only(i): return
+        await i.response.defer(ephemeral=True)
+        try:
+            data=load(i.guild,backup_id)
+            rows=selected(data,",".join(map(str,data.get("selection",[]))))
+            channels={c.id:c for c in await i.guild.fetch_channels()}
+            lines=[]
+            for row in rows:
+                c=channels.get(row["id"])
+                lines.append(row["name"]+": "+("missing" if c is None else str(c.category_id)))
+            await reply(i,"Phase: "+migration_status(i.guild_id,backup_id)+"\n"+"\n".join(lines))
+        except (ValueError,discord.HTTPException) as e:
+            await reply(i,str(e))
+
     @server.command(name="archive", description="Apply saved archive plan without deleting channels")
     async def archive(i: discord.Interaction, backup_id: str, confirm: bool):
         if not await owner_only(i): return
@@ -114,10 +138,14 @@ def register(server, owner_only, lock):
                 by_id = {r["id"]:r for r in current["channels"]}
                 if any(by_id.get(r["id"]) != r for r in rows):
                     raise ValueError("Layout changed since preview. Create a new preview or restore the original plan.")
+                if migration_status(i.guild_id,backup_id) != "not started":
+                    raise ValueError("Plan already attempted; inspect status and restore before making a new plan.")
+                migration_status(i.guild_id,backup_id,"archive started")
                 category = await i.guild.create_category(ARCHIVE+" "+backup_id, overwrites=private_overwrites(i.guild), reason="Owner-approved archive")
                 for row in rows:
                     channel = next(c for c in channels if c.id == row["id"])
                     await channel.edit(category=category, sync_permissions=True, reason="Owner-approved archive")
+                migration_status(i.guild_id,backup_id,"archive completed")
                 await reply(i, "Archived "+str(len(rows))+" channels. Restore using "+backup_id)
             except (ValueError, discord.HTTPException) as e:
                 await reply(i, "Stopped: "+str(e)+". If partial, use restore-preview with the original backup ID.")
@@ -152,10 +180,13 @@ def register(server, owner_only, lock):
                     if c is None or (row["parent"] is not None and not isinstance(parent,discord.CategoryChannel)):
                         raise ValueError("Original channel or category missing.")
                     prepared.append((c,parent,row,await original_overwrites(i.guild,row)))
+                recovery_id=save(i.guild,snapshot(i.guild,list(channels.values())))
+                migration_status(i.guild_id,backup_id,"restore started")
                 for c,parent,row,overwrites in prepared:
                     await c.edit(category=parent, sync_permissions=False, overwrites=overwrites, reason="Owner-approved restore")
                 for c,parent,row,overwrites in sorted(prepared,key=lambda x:x[2]["position"]):
                     await c.edit(position=row["position"], reason="Restore channel order")
-                await reply(i,"Restored selected channels and original overwrites. Empty archive and new layout remain.")
+                migration_status(i.guild_id,backup_id,"restore completed")
+                await reply(i,"Restored selected channels and original overwrites. Empty archive and new layout remain. Pre-restore configuration snapshot: "+recovery_id)
             except (ValueError,discord.HTTPException) as e:
                 await reply(i,"Restore stopped: "+str(e)+". Backup retained; review and retry.")
