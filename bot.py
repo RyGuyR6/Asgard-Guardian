@@ -17,6 +17,7 @@ intents.members = True
 class Guardian(discord.Client):
     async def setup_hook(self):
         await tree.sync(guild=GUILD)
+        twitch_poll.start()
 
 client = Guardian(intents=intents)
 tree = app_commands.CommandTree(client)
@@ -102,4 +103,6 @@ from raid import register as register_raid
 register_raid(tree, GUILD, owner_only)
 from automod import register as register_automod
 register_automod(tree, GUILD, owner_only, lock)
+from twitch import register as register_twitch
+twitch_poll = register_twitch(client, tree, GUILD, owner_only)
 client.run(os.environ["DISCORD_TOKEN"])
