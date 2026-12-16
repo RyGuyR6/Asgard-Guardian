@@ -1,5 +1,6 @@
 """Opt-in, timestamp-only member activity tracking."""
 import time
+import asyncio
 import logging
 from datetime import time as clock
 from zoneinfo import ZoneInfo
@@ -67,8 +68,12 @@ def register(client,tree,guild,owner_only,lock):
     async def on_presence_update(before,after):
         if after.status!=discord.Status.offline:observe(after,"presence")
     async def on_interaction(i):
+        logging.info('Interaction received: guild=%s type=%s', i.guild_id, i.type)
         if i.guild_id==guild.id and not i.user.bot and i.type==discord.InteractionType.application_command:
-            record(guild.id,i.user.id,"command")
+            try:
+                await asyncio.to_thread(record,guild.id,i.user.id,"command")
+            except Exception:
+                logging.exception("Activity command timestamp failed")
     # Client event handlers do not replace CommandTree's internal interaction dispatch.
     client.event(on_message)
     client.event(on_voice_state_update)
