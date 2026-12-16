@@ -4,6 +4,7 @@ import json
 import uuid
 import sqlite3
 import discord
+from channel_compat import fetch_channels, channel_snapshot
 
 ARCHIVE = "📜・HELHEIM | LEGACY ARCHIVE"
 
@@ -15,14 +16,7 @@ def db():
     return con
 
 def snapshot(guild, channels):
-    return {"channels": [{
-        "id": c.id, "name": c.name, "type": c.type.value,
-        "parent": getattr(c, "category_id", None), "position": c.position,
-        "synced": getattr(c, "permissions_synced", False),
-        "overwrites": [{"id": t.id, "role": isinstance(t, discord.Role),
-                        "allow": o.pair()[0].value, "deny": o.pair()[1].value}
-                       for t, o in c.overwrites.items()]
-    } for c in channels], "roles": [{"id": r.id, "name": r.name,
+    return {"channels": [channel_snapshot(c) for c in channels], "roles": [{"id": r.id, "name": r.name,
         "permissions": r.permissions.value, "position": r.position} for r in guild.roles]}
 
 def save(guild, payload):
@@ -51,7 +45,7 @@ def selected(payload, ids):
     if not wanted or len(wanted) > 50:
         raise ValueError("Select 1–50 channel IDs.")
     rows = [c for c in payload["channels"] if c["id"] in wanted]
-    if len(rows) != len(wanted) or any(c["type"] not in (0, 2) for c in rows):
+    if len(rows) != len(wanted) or any(c.get("unsupported") or c["type"] not in (0, 2) for c in rows):
         raise ValueError("Only existing text and voice channels are supported.")
     if any(c["name"] == "cheater-watch" for c in rows):
         raise ValueError("Sentinel channel is protected.")
@@ -81,7 +75,7 @@ def register(server, owner_only, lock):
         if not await owner_only(i): return
         await i.response.defer(ephemeral=True)
         async with lock:
-            key = save(i.guild, snapshot(i.guild, await i.guild.fetch_channels()))
+            key = save(i.guild, snapshot(i.guild, await fetch_channels(i.guild)))
         await reply(i, "Backup ID: "+key+" (configuration only; messages remain in Discord).")
 
     @server.command(name="backups", description="List saved configuration backups")
@@ -98,7 +92,7 @@ def register(server, owner_only, lock):
         await i.response.defer(ephemeral=True)
         async with lock:
             try:
-                data = snapshot(i.guild, await i.guild.fetch_channels())
+                data = snapshot(i.guild, await fetch_channels(i.guild))
                 rows = selected(data, channel_ids)
                 data["selection"] = [r["id"] for r in rows]
                 key = save(i.guild, data)
@@ -113,7 +107,7 @@ def register(server, owner_only, lock):
         try:
             data=load(i.guild,backup_id)
             rows=selected(data,",".join(map(str,data.get("selection",[]))))
-            channels={c.id:c for c in await i.guild.fetch_channels()}
+            channels={c.id:c for c in await fetch_channels(i.guild)}
             lines=[]
             for row in rows:
                 c=channels.get(row["id"])
@@ -133,7 +127,7 @@ def register(server, owner_only, lock):
             try:
                 data = load(i.guild, backup_id)
                 rows = selected(data, ",".join(map(str,data.get("selection",[]))))
-                channels = await i.guild.fetch_channels()
+                channels = await fetch_channels(i.guild)
                 current = snapshot(i.guild, channels)
                 by_id = {r["id"]:r for r in current["channels"]}
                 if any(by_id.get(r["id"]) != r for r in rows):
@@ -172,12 +166,12 @@ def register(server, owner_only, lock):
             try:
                 data = load(i.guild, backup_id)
                 rows = selected(data, ",".join(map(str,data.get("selection",[]))))
-                channels = {c.id:c for c in await i.guild.fetch_channels()}
+                channels = {c.id:c for c in await fetch_channels(i.guild)}
                 prepared = []
                 for row in rows:
                     c = channels.get(row["id"])
                     parent = channels.get(row["parent"])
-                    if c is None or (row["parent"] is not None and not isinstance(parent,discord.CategoryChannel)):
+                    if not isinstance(c, (discord.TextChannel, discord.VoiceChannel)) or (row["parent"] is not None and not isinstance(parent,discord.CategoryChannel)):
                         raise ValueError("Original channel or category missing.")
                     prepared.append((c,parent,row,await original_overwrites(i.guild,row)))
                 recovery_id=save(i.guild,snapshot(i.guild,list(channels.values())))
