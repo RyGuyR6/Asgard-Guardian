@@ -18,6 +18,7 @@ class Guardian(discord.Client):
     async def setup_hook(self):
         await tree.sync(guild=GUILD)
         twitch_poll.start()
+        youtube_poll.start()
 
 client = Guardian(intents=intents)
 tree = app_commands.CommandTree(client)
@@ -105,4 +106,6 @@ from automod import register as register_automod
 register_automod(tree, GUILD, owner_only, lock)
 from twitch import register as register_twitch
 twitch_poll = register_twitch(client, tree, GUILD, owner_only)
+from youtube import register as register_youtube
+youtube_poll = register_youtube(client, tree, GUILD, owner_only)
 client.run(os.environ["DISCORD_TOKEN"])
