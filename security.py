@@ -1,5 +1,6 @@
 """Read-only deployment security preflight."""
 import discord
+from channel_compat import fetch_channels, channel_snapshot
 from discord import app_commands
 from roles import ROLES
 from role_management import policy_permissions
@@ -41,7 +42,7 @@ def register(tree,guild,owner_only):
             roles=await g.fetch_roles()
             me=await g.fetch_member(i.client.user.id)
             findings=role_findings(roles,me.top_role,me.guild_permissions.administrator)
-            channels=await g.fetch_channels()
+            channels=await fetch_channels(g)
             cats=[c for c in channels if isinstance(c,discord.CategoryChannel) and c.name==STAFF[0]]
             if len(cats)!=1: findings.append("Staff category missing or ambiguous.")
             else:

@@ -4,6 +4,7 @@ import logging
 import time
 import asyncio
 import discord
+from channel_compat import fetch_channels, channel_snapshot
 from discord import app_commands
 from layout import LAYOUT, STAFF, THEME
 
@@ -40,6 +41,11 @@ class GuardianTree(app_commands.CommandTree):
                 await interaction.response.send_message("Guardian encountered a command error. Check deployment logs.", ephemeral=True)
             except discord.HTTPException:
                 logging.exception("Could not send command error response")
+        else:
+            try:
+                await interaction.followup.send("Guardian encountered a command error. Check deployment logs.", ephemeral=True)
+            except discord.HTTPException:
+                logging.exception("Could not send command error followup")
 
 tree = GuardianTree(client)
 
@@ -96,7 +102,7 @@ async def apply(i: discord.Interaction, confirm: bool):
         created = []
         skipped = []
         try:
-            channels = await i.guild.fetch_channels()
+            channels = await fetch_channels(i.guild)
             for name, texts, voices in LAYOUT:
                 matches = [c for c in channels if isinstance(c, discord.CategoryChannel) and c.name == name]
                 if len(matches) > 1:
