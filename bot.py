@@ -98,4 +98,6 @@ from members import register as register_members
 register_members(client, tree, GUILD, owner_only, lock)
 from moderation import register as register_moderation
 register_moderation(tree, GUILD)
+from raid import register as register_raid
+register_raid(tree, GUILD, owner_only)
 client.run(os.environ["DISCORD_TOKEN"])
