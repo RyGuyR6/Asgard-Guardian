@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import discord
+from channel_compat import fetch_channels, channel_snapshot
 from discord import app_commands
 from archive import db,save,snapshot
 from layout import LAYOUT,STAFF
@@ -39,7 +40,7 @@ def history(guild,entry=None):
 def register(tree,guild,owner_only,lock):
     group=app_commands.Group(name="update",description="Incremental additive server updates")
     async def inspect(g):
-        channels=await g.fetch_channels()
+        channels=await fetch_channels(g)
         actions,conflicts=plan(channels)
         inventory=sorted(snapshot(g,channels)["channels"],key=lambda r:r["id"])
         return channels,actions,conflicts,code(g.id,actions,conflicts,inventory)
