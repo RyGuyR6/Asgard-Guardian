@@ -1,6 +1,6 @@
 """Opt-in official publisher patch article link announcements."""
 import re
-from datetime import time
+from datetime import time, datetime, timezone
 from zoneinfo import ZoneInfo
 import logging
 from html.parser import HTMLParser
@@ -17,6 +17,18 @@ SOURCES={
 "siege":("https://www.ubisoft.com/en-us/game/rainbow-six/siege",r"/en-us/game/rainbow-six/siege/news-updates/[^/]+/[^/]*patch-notes[^/]*$"),
 "madden":("https://www.ea.com/games/madden-nfl/madden-nfl-27/news",r"/games/madden-nfl/(?:madden-nfl-27/)?news/[^/]*(?:title-update|m27-title-update)[^/]*$")
 }
+GAMES={"league":("League of Legends","⚔️","Riot Games"),"siege":("Rainbow Six Siege","🛡️","Ubisoft"),"madden":("Madden NFL 27","🏈","EA Sports")}
+
+def patch_embed(game,link,preview=False):
+    name,icon,publisher=GAMES[game]
+    e=discord.Embed(title=icon+"  "+name+" | Patch notes",url=link,color=THEME,
+        description=("**PREVIEW — not a new release**\n" if preview else "**New official update detected**\n")+"Read the publisher's full notes for changes, fixes and balance updates.",timestamp=datetime.now(timezone.utc))
+    e.set_author(name="MIMIR • ASGARD GUARDIAN")
+    e.add_field(name="Publisher",value=publisher)
+    e.add_field(name="Release notes",value=f"[Read official notes]({link})")
+    e.set_footer(text="Asgard Guardian • "+("Preview" if preview else "Detected at"))
+    return e
+
 class Links(HTMLParser):
     def __init__(self,game):
         super().__init__()
@@ -59,6 +71,12 @@ def register(client,tree,guild,owner_only,lock):
         async with lock:
             store(i.guild_id,game,channel.id if channel else 0)
         await i.followup.send("Saved. First successful check establishes a baseline.",ephemeral=True)
+    @group.command(name="preview",description="Privately preview a patch announcement")
+    @app_commands.choices(game=[app_commands.Choice(name=x,value=x) for x in SOURCES])
+    async def preview(i:discord.Interaction,game:str):
+        if not await owner_only(i):return
+        if game not in SOURCES:return
+        await i.response.send_message(embed=patch_embed(game,SOURCES[game][0],True),ephemeral=True)
     @tasks.loop(time=time(hour=10, tzinfo=ZoneInfo("America/Chicago")))
     async def poll():
         g=client.get_guild(guild.id)
@@ -87,7 +105,7 @@ def register(client,tree,guild,owner_only,lock):
                         if not isinstance(dest,discord.TextChannel):continue
                         for link in reversed(parser.urls):
                             if link in seen:continue
-                            await dest.send(embed=discord.Embed(title=game.title()+" | New patch notes",description=link,url=link,color=THEME),allowed_mentions=discord.AllowedMentions.none())
+                            await dest.send(embed=patch_embed(game,link),allowed_mentions=discord.AllowedMentions.none())
                             mark(g.id,game,[link])
                 except Exception:
                     logging.exception("Patch check failed: %s",game)
