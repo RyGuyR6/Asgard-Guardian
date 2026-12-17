@@ -9,6 +9,8 @@ from discord import app_commands
 from layout import LAYOUT, STAFF, THEME, canonical
 
 logging.basicConfig(level=logging.INFO)
+from health_dashboard import install, database_status, worker_status
+install()
 GUILD_ID = int(os.environ["DISCORD_GUILD_ID"])
 GUILD = discord.Object(id=GUILD_ID)
 START = time.monotonic()
@@ -136,11 +138,25 @@ async def audit(i: discord.Interaction):
     lines = [f"{r.name}: {r.id} | permissions={r.permissions.value}" for r in roles]
     await i.response.send_message(f"Channels: {len(i.guild.channels)} | Roles: {len(roles)}\n"+("\n".join(lines))[:1700], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
-@tree.command(name="health", guild=GUILD, description="Guardian connection health")
+@tree.command(name="health", guild=GUILD, description="Administrator service health dashboard")
 async def health(i: discord.Interaction):
-    logging.info('Health response starting')
-    await i.response.send_message(embed=discord.Embed(title="Asgard Guardian | Health", description=f"Gateway latency: {client.latency*1000:.0f} ms\nProcess uptime: {int(time.monotonic()-START)} seconds", color=THEME), ephemeral=True)
-    logging.info('Health response sent')
+    if not await owner_only(i): return
+    await i.response.defer(ephemeral=True)
+    try:
+        counts = await asyncio.to_thread(database_status, GUILD_ID)
+        database = "Connected"
+    except Exception:
+        counts = None
+        database = "Check failed; inspect deployment logs"
+    e = discord.Embed(title="Asgard Guardian | System health", color=THEME,
+        description=f"Gateway latency: {client.latency*1000:.0f} ms\nProcess uptime: {int(time.monotonic()-START)} seconds\nDatabase: {database}")
+    for label, name, worker in (
+        ("Twitch", "twitch", twitch_poll), ("YouTube", "youtube", youtube_poll),
+        ("Audit mirror", "audit_mirror", audit_poll), ("Patch notes", "patchnotes", patch_poll),
+        ("Deployment announcements", "release_notes", release_poll), ("Member activity", "activity", activity_poll)):
+        e.add_field(name=label, value=worker_status(name, worker, counts), inline=False)
+    e.set_footer(text="Worker state is not proof of successful provider checks. Warning history resets on restart.")
+    await i.followup.send(embed=e, ephemeral=True)
 
 from archive import register
 register(server, owner_only, lock)
