@@ -113,6 +113,22 @@ def register(client,tree,guild,owner_only):
                     result=files[0].name+" — integrity OK"
                 except Exception:result="Latest database integrity check failed"
             await i.followup.send(f"Schedule: {'enabled' if config(gid) else 'disabled'}\nDatabase copies: {len(files)}\nInventory copies: {len(inventories)}\n{result}\nSame-volume storage only.",ephemeral=True)
+    @group.command(name="inspect",description="Verify a saved database without restoring it")
+    async def inspect(i:discord.Interaction,filename:str):
+        if not await owner_only(i):return
+        await i.response.defer(ephemeral=True)
+        async with lock:
+            root=directory()
+            files={p.name:p for p in root.glob(f"guardian-{gid}-*.sqlite") if p.is_file() and not p.is_symlink()}
+            if filename not in files:
+                return await i.followup.send("Choose an existing backup: "+", ".join(sorted(files,reverse=True)[:15]),ephemeral=True)
+            p=files[filename]
+            try:
+                await asyncio.to_thread(verify,p)
+                result=f"{p.name}: integrity OK; {p.stat().st_size:,} bytes. No live data changed."
+            except Exception:
+                result="Backup verification failed. Do not restore this copy."
+            await i.followup.send(result,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
     last_alert=None
     @tasks.loop(hours=1)
     async def poll():
