@@ -124,5 +124,93 @@ def register(client, tree, guild, owner_only):
             await c.edit(user_limit=players,reason="Guardian room owner capacity")
         await i.followup.send("Room capacity updated.",ephemeral=True)
 
+    class RoomInput(discord.ui.Modal):
+        def __init__(self, action, channel_id):
+            super().__init__(title=action,timeout=120)
+            self.action=action
+            self.channel_id=channel_id
+            self.value=discord.ui.TextInput(label={"Rename room":"Room name","Player limit":"0–99 (0 = unlimited)","Transfer owner":"New owner Discord user ID"}[action],max_length=80 if action=="Rename room" else 20)
+            self.add_item(self.value)
+
+        async def on_submit(self,i):
+            await i.response.defer(ephemeral=True)
+            async with lock:
+                c=await owned(i)
+                if not c or c.id!=self.channel_id:
+                    return await i.followup.send("Room ownership changed or you left the room.",ephemeral=True)
+                value=self.value.value.strip()
+                try:
+                    if self.action=="Rename room":
+                        if not value: return await i.followup.send("Enter a room name.",ephemeral=True)
+                        await c.edit(name=value,reason="Guardian room owner rename")
+                    elif self.action=="Player limit":
+                        if not value.isascii() or not value.isdecimal() or not 0<=int(value)<=99:
+                            return await i.followup.send("Enter a number from 0 to 99.",ephemeral=True)
+                        await c.edit(user_limit=int(value),reason="Guardian room owner capacity")
+                    else:
+                        target=next((m for m in c.members if str(m.id)==value and not m.bot and m.id!=i.user.id),None)
+                        if not target or any(owner==value for cid,owner,cat in rooms()):
+                            return await i.followup.send("Choose another member in your room who does not already own a room.",ephemeral=True)
+                        store("UPDATE voice_rooms SET owner=? WHERE guild=? AND channel=? AND owner=?",(value,gid,str(c.id),str(i.user.id)))
+                except discord.HTTPException:
+                    return await i.followup.send("Discord rejected the change.",ephemeral=True)
+            await i.followup.send("Room updated.",ephemeral=True)
+
+    class Panel(discord.ui.View):
+        def __init__(self):
+            super().__init__(timeout=None)
+
+        async def modal(self,i,action):
+            c=await owned(i)
+            if not c: return await i.response.send_message("Join your own temporary room first.",ephemeral=True)
+            await i.response.send_modal(RoomInput(action,c.id))
+
+        @discord.ui.button(label="Rename Room",emoji="✏️",custom_id="guardian:room:rename",style=discord.ButtonStyle.primary)
+        async def rename_button(self,i,button):
+            await self.modal(i,"Rename room")
+
+        @discord.ui.button(label="Player Limit",emoji="👥",custom_id="guardian:room:limit",style=discord.ButtonStyle.primary)
+        async def limit_button(self,i,button):
+            await self.modal(i,"Player limit")
+
+        @discord.ui.button(label="Transfer Owner",emoji="👑",custom_id="guardian:room:transfer")
+        async def transfer_button(self,i,button):
+            await self.modal(i,"Transfer owner")
+
+        @discord.ui.button(label="Room Info",emoji="ℹ️",custom_id="guardian:room:info")
+        async def info_button(self,i,button):
+            c=await owned(i)
+            if not c: return await i.response.send_message("Join your own temporary room first.",ephemeral=True)
+            await i.response.send_message(f"Room: {c.name} | Members: {len(c.members)} | Limit: {c.user_limit or 'Unlimited'}",ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+
+    @group.command(name="panel",description="Publish or update the persistent voice control panel")
+    async def panel(i:discord.Interaction,channel:discord.TextChannel,confirm:bool):
+        if not await owner_only(i): return
+        if not confirm or not channel.category or canonical(channel.category.name)!=LONGHOUSE:
+            return await i.response.send_message("Confirm a text channel in The Longhouse.",ephemeral=True)
+        await i.response.defer(ephemeral=True)
+        async with lock:
+            store("CREATE TABLE IF NOT EXISTS voice_panel (guild TEXT PRIMARY KEY, channel TEXT, message TEXT)")
+            rows=store("SELECT channel,message FROM voice_panel WHERE guild=?",(gid,))
+            embed=discord.Embed(title="🔱 The Longhouse | Voice Controls",description="Join **Join to Create** to summon your own voice chamber. Use the buttons below while inside your room.",color=0x9333EA)
+            embed.set_footer(text="Asgard Guardian • Voice Management")
+            try:
+                message=None
+                if rows:
+                    if rows[0][0]!=str(channel.id):
+                        return await i.followup.send("Panel already configured in another channel. Keep using that channel.",ephemeral=True)
+                    try: message=await channel.fetch_message(int(rows[0][1]))
+                    except discord.NotFound: pass
+                if message:
+                    if message.author.id!=client.user.id:
+                        return await i.followup.send("Stored panel is not owned by Guardian.",ephemeral=True)
+                    await message.edit(embed=embed,view=Panel())
+                else:
+                    message=await channel.send(embed=embed,view=Panel(),allowed_mentions=discord.AllowedMentions.none())
+                store("INSERT OR REPLACE INTO voice_panel VALUES (?,?,?)",(gid,str(channel.id),str(message.id)))
+            except discord.HTTPException:
+                return await i.followup.send("Could not publish panel. Check channel permissions.",ephemeral=True)
+        await i.followup.send("Voice controls published.",ephemeral=True)
+
     tree.add_command(group,guild=guild)
-    return sweep,voice
+    return sweep,voice,Panel()
