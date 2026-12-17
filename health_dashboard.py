@@ -2,9 +2,10 @@ import logging
 import time
 import os
 import discord
+from worker_supervisor import RESTARTS
 
 ERRORS = {}
-MODULES = {"twitch", "youtube", "audit_mirror", "patchnotes", "release_notes", "activity"}
+MODULES = {"twitch", "youtube", "audit_mirror", "patchnotes", "release_notes", "activity", "voice_rooms", "analytics", "local_backups", "service_alerts"}
 
 class HealthLog(logging.Handler):
     def emit(self, record):
@@ -24,7 +25,10 @@ def database_status(guild):
         counts = {}
         for name, table in (("twitch", "twitch_watch"), ("youtube", "youtube_watch"),
                             ("audit_mirror", "audit_mirror"), ("patchnotes", "patch_config"),
-                            ("release_notes", "release_state"), ("activity", "activity_config")):
+                            ("release_notes", "release_state"), ("activity", "activity_config"), ("voice_rooms","voice_config"), ("analytics","analytics_config"), ("local_backups","backup_config"), ("service_alerts","service_config")):
+            if table in tables and "guild" not in {r[1] for r in con.execute("PRAGMA table_info("+table+")")}:
+                counts[name]=None
+                continue
             counts[name] = con.execute("SELECT COUNT(*) FROM "+table+" WHERE guild=?", (str(guild),)).fetchone()[0] if table in tables else 0
         return counts
     finally:
@@ -37,6 +41,8 @@ def worker_status(name, worker, counts):
         state = "Stopped"
     elif counts is None:
         state = "Running; configuration unknown"
+    elif name not in counts or counts[name] is None:
+        state = "Running; configuration unknown"
     elif not counts[name]:
         state = "Disabled / no subscriptions"
     elif name == "twitch" and not (os.getenv("TWITCH_CLIENT_ID") and os.getenv("TWITCH_CLIENT_SECRET")):
@@ -48,4 +54,5 @@ def worker_status(name, worker, counts):
     if name in ERRORS:
         stamp, level = ERRORS[name]
         state += f"\nLast observed {level.lower()}: <t:{stamp}:R>"
+    state += f"\nSupervisor restarts: {RESTARTS.get(name,0)}"
     return state
