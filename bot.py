@@ -20,6 +20,11 @@ intents.members = True
 intents.presences = True
 
 class Guardian(discord.Client):
+    async def close(self):
+        watchdog.cancel()
+        for _,_,worker in WORKERS: worker.cancel()
+        await super().close()
+
     async def setup_hook(self):
         commands = await tree.sync(guild=GUILD)
         logging.info('Synced %s commands to guild %s', len(commands), GUILD_ID)
@@ -34,6 +39,7 @@ class Guardian(discord.Client):
         analytics_poll.start()
         backup_poll.start()
         service_poll.start()
+        watchdog.start()
 
 client = Guardian(intents=intents, enable_debug_events=True)
 class GuardianTree(app_commands.CommandTree):
@@ -155,11 +161,10 @@ async def health(i: discord.Interaction):
         database = "Check failed; inspect deployment logs"
     e = discord.Embed(title="Asgard Guardian | System health", color=THEME,
         description=f"Gateway latency: {client.latency*1000:.0f} ms\nProcess uptime: {int(time.monotonic()-START)} seconds\nDatabase: {database}")
-    for label, name, worker in (
-        ("Twitch", "twitch", twitch_poll), ("YouTube", "youtube", youtube_poll),
-        ("Audit mirror", "audit_mirror", audit_poll), ("Patch notes", "patchnotes", patch_poll),
-        ("Deployment announcements", "release_notes", release_poll), ("Member activity", "activity", activity_poll)):
+    for label, name, worker in WORKERS:
+
         e.add_field(name=label, value=worker_status(name, worker, counts), inline=False)
+    e.add_field(name="Supervisor", value="Running" if watchdog.is_running() else "Stopped", inline=False)
     e.set_footer(text="Worker state is not proof of successful provider checks. Warning history resets on restart.")
     await i.followup.send(embed=e, ephemeral=True)
 
@@ -234,6 +239,16 @@ backup_poll = register_backups(client,tree,GUILD,owner_only)
 
 from service_alerts import register as register_services
 service_poll = register_services(client,tree,GUILD,owner_only)
+
+from worker_supervisor import supervise
+WORKERS = (
+    ("Twitch","twitch",twitch_poll), ("YouTube","youtube",youtube_poll),
+    ("Audit mirror","audit_mirror",audit_poll), ("Patch notes","patchnotes",patch_poll),
+    ("Deployment announcements","release_notes",release_poll), ("Member activity","activity",activity_poll),
+    ("Voice cleanup","voice_rooms",room_sweep), ("Analytics","analytics",analytics_poll),
+    ("Backups","local_backups",backup_poll), ("Service alerts","service_alerts",service_poll),
+)
+watchdog=supervise(client,[(name,worker) for _,name,worker in WORKERS])
 
 if __name__ == "__main__":
     from archive import db

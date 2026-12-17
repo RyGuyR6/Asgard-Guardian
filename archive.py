@@ -12,7 +12,8 @@ ARCHIVE = "📜・HELHEIM | LEGACY ARCHIVE"
 def db():
     path = os.environ.get("DATABASE_PATH", "/data/guardian.db")
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    con = sqlite3.connect(path)
+    con = sqlite3.connect(path, timeout=5.0)
+    con.execute("PRAGMA busy_timeout=5000")
     con.execute("CREATE TABLE IF NOT EXISTS backups (id TEXT PRIMARY KEY, guild TEXT NOT NULL, payload TEXT NOT NULL)")
     return con
 
