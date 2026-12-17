@@ -1,5 +1,6 @@
 """Opt-in official Statuspage incident alerts."""
 import asyncio
+import json
 import os
 import time
 import logging
@@ -33,11 +34,33 @@ def riot_incidents(data):
 
 MIMIR="📜・MIMIR | PATCH NOTES"
 
-def sql(statement,args=()):
-    with closing(db()) as c,c:
+def schema(c):
         c.execute("CREATE TABLE IF NOT EXISTS service_config (guild TEXT PRIMARY KEY, channel TEXT)")
         c.execute("CREATE TABLE IF NOT EXISTS service_state (guild TEXT, service TEXT, incidents TEXT, PRIMARY KEY(guild,service))")
+        c.execute("CREATE TABLE IF NOT EXISTS service_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, guild TEXT NOT NULL, service TEXT NOT NULL, payload TEXT NOT NULL)")
+def sql(statement,args=()):
+    with closing(db()) as c,c:
+        schema(c)
         return c.execute(statement,args).fetchall()
+
+def record(gid,service,current):
+    with closing(db()) as c,c:
+        schema(c)
+        row=c.execute("SELECT incidents FROM service_state WHERE guild=? AND service=?",(gid,service)).fetchone()
+        if row:
+            old=json.loads(row[0])
+            events=[{"removed":False,"value":v} for k,v in current.items() if old.get(k)!=v]
+            events.extend({"removed":True,"value":v} for k,v in old.items() if k not in current)
+            c.executemany("INSERT INTO service_outbox(guild,service,payload) VALUES (?,?,?)",[(gid,service,json.dumps(e)) for e in events])
+        c.execute("INSERT OR REPLACE INTO service_state VALUES (?,?,?)",(gid,service,json.dumps(current)))
+
+def reset(gid,channel):
+    with closing(db()) as c,c:
+        schema(c)
+        c.execute("INSERT OR REPLACE INTO service_config VALUES (?,?)",(gid,str(channel)))
+        c.execute("DELETE FROM service_state WHERE guild=?",(gid,))
+        c.execute("DELETE FROM service_outbox WHERE guild=?",(gid,))
+
 
 def register(client,tree,guild,owner_only):
     import json
@@ -57,15 +80,15 @@ def register(client,tree,guild,owner_only):
         if not confirm or (channel and not safe(channel)):
             return await i.response.send_message("Confirm and select a Mimir text channel.",ephemeral=True)
         async with lock:
-            sql("INSERT OR REPLACE INTO service_config VALUES (?,?)",(gid,str(channel.id if channel else 0)))
-            sql("DELETE FROM service_state WHERE guild=?",(gid,))
-        await i.response.send_message("Service alerts enabled; initial scan establishes baseline." if channel else "Service alerts disabled.",ephemeral=True)
+            reset(gid,channel.id if channel else 0)
+        await i.response.send_message("Service alerts enabled; initial scan establishes baseline; pending alerts cleared." if channel else "Service alerts disabled; pending alerts cleared.",ephemeral=True)
     @group.command(name="status",description="Show configured monitoring and official status links")
     async def status(i:discord.Interaction):
         if not await owner_only(i):return
         rows=sql("SELECT service,incidents FROM service_state WHERE guild=?",(gid,))
         states=dict(rows)
         lines=[f"Monitoring: {'enabled' if destination() else 'disabled'}","Discord: "+(str(len(json.loads(states["Discord"])))+" last observed unresolved incidents" if "Discord" in states else "awaiting baseline"),"Riot key: "+("configured" if os.getenv("RIOT_API_KEY") else "missing"),"League NA: "+(str(len(json.loads(states[RIOT])))+" last observed entries" if RIOT in states else "awaiting baseline"),"Other services: manual official links only","Riot: https://status.riotgames.com/","Ubisoft: https://www.ubisoft.com/en-us/game/rainbow-six/siege/status","EA: https://help.ea.com/en/help/faq/are-ea-servers-down/","Steam: https://store.steampowered.com/stats/"]
+        lines.append("Pending notifications: "+str(sql("SELECT COUNT(*) FROM service_outbox WHERE guild=?",(gid,))[0][0]))
         lines.extend(f"{name}: {state}" for name,state in checks.items())
         await i.response.send_message("\n".join(lines),ephemeral=True)
     @tasks.loop(minutes=5)
@@ -101,22 +124,25 @@ def register(client,tree,guild,owner_only):
                                 incidents=data["incidents"]
                                 if not isinstance(incidents,list):raise ValueError("Invalid incident list")
                                 current={x["id"]:{"name":x["name"],"status":x["status"]} for x in incidents}
-                            rows=sql("SELECT incidents FROM service_state WHERE guild=? AND service=?",(gid,service))
-                            if rows:
-                                old=json.loads(rows[0][0])
-                                for key,value in current.items():
-                                    if old.get(key)!=value:
-                                        e=discord.Embed(title=f"{service} | Incident update",description=str(value["name"])[:1000],color=THEME,url=LINKS[service])
-                                        e.add_field(name="Provider status",value=str(value["status"])[:100])
-                                        await c.send(embed=e,allowed_mentions=discord.AllowedMentions.none())
-                                for key,value in old.items():
-                                    if key not in current:
-                                        await c.send(embed=discord.Embed(title=f"{service} | Incident no longer listed",description=str(value["name"])[:1000]+"\nCheck official status for resolution details.",color=THEME,url=LINKS[service]),allowed_mentions=discord.AllowedMentions.none())
-                            sql("INSERT OR REPLACE INTO service_state VALUES (?,?,?)",(gid,service,json.dumps(current)))
+                            record(gid,service,current)
                             checks[service]="Last successful scan <t:"+str(int(time.time()))+":R>"
                         except Exception as exc:
                             checks[service]="Last scan failed ("+type(exc).__name__+(f" HTTP {exc.status}" if isinstance(exc,aiohttp.ClientResponseError) else "")+")"
                             logging.warning("Service scan failed: %s %s",service,checks[service])
+                for oid,service,payload in sql("SELECT id,service,payload FROM service_outbox WHERE guild=? ORDER BY id LIMIT 20",(gid,)):
+                    try:
+                        event=json.loads(payload)
+                        value=event["value"]
+                        removed=event["removed"]
+                        description=str(value["name"])[:1000]
+                        if removed: description+="\nCheck official status for resolution details."
+                        e=discord.Embed(title=f"{service} | "+("Incident no longer listed" if removed else "Incident update"),description=description,color=THEME,url=LINKS[service])
+                        if not removed:e.add_field(name="Provider status",value=str(value["status"])[:100])
+                        await c.send(embed=e,allowed_mentions=discord.AllowedMentions.none())
+                        sql("DELETE FROM service_outbox WHERE guild=? AND id=?",(gid,oid))
+                    except Exception:
+                        logging.exception("Service notification delivery failed; retained for retry")
+                        break
             except Exception:logging.exception("Service monitoring failed")
     @poll.before_loop
     async def ready():await client.wait_until_ready()
