@@ -4,6 +4,7 @@ import json
 import os
 import time
 import logging
+from datetime import datetime, timezone
 from contextlib import closing
 import aiohttp
 import discord
@@ -31,6 +32,20 @@ def riot_incidents(data):
             if not title: title=next((x["content"] for x in titles),kind)
             result[kind+":"+str(entry["id"])]={"name":str(title),"status":str(state or kind),"updated":str(entry.get("updated_at") or "")}
     return result
+
+def incident_embed(service,event,preview=False):
+    value=event["value"]
+    removed=event["removed"]
+    status=str(value.get("status","Unknown"))
+    color=0x94A3B8 if removed else (0xEF4444 if status.lower() in {"critical","major","major_outage"} else 0xF59E0B)
+    e=discord.Embed(title=("⚪  Incident no longer listed" if removed else "⚠️  Service incident update"),color=color,url=LINKS[service],
+        description=("**PREVIEW — simulated event**\n" if preview else "")+str(value["name"])[:1000],timestamp=datetime.now(timezone.utc))
+    e.set_author(name="MIMIR • "+service)
+    e.add_field(name="Provider status",value="No longer listed" if removed else status[:100])
+    e.add_field(name="Official status",value=f"[View service status]({LINKS[service]})")
+    if removed:e.add_field(name="Note",value="Check the provider for confirmed resolution.",inline=False)
+    e.set_footer(text="Asgard Guardian • "+("Preview" if preview else "Delivered at"))
+    return e
 
 MIMIR="📜・MIMIR | PATCH NOTES"
 
@@ -91,6 +106,12 @@ def register(client,tree,guild,owner_only):
         lines.append("Pending notifications: "+str(sql("SELECT COUNT(*) FROM service_outbox WHERE guild=?",(gid,))[0][0]))
         lines.extend(f"{name}: {state}" for name,state in checks.items())
         await i.response.send_message("\n".join(lines),ephemeral=True)
+    @group.command(name="preview",description="Privately preview a simulated service alert")
+    @app_commands.choices(service=[app_commands.Choice(name=x,value=x) for x in LINKS])
+    async def preview(i:discord.Interaction,service:str,removed:bool=False):
+        if not await owner_only(i):return
+        if service not in LINKS:return
+        await i.response.send_message(embed=incident_embed(service,{"removed":removed,"value":{"name":"Example service disruption","status":"investigating"}},True),ephemeral=True)
     @tasks.loop(minutes=5)
     async def poll():
         nonlocal retry_at
@@ -132,12 +153,7 @@ def register(client,tree,guild,owner_only):
                 for oid,service,payload in sql("SELECT id,service,payload FROM service_outbox WHERE guild=? ORDER BY id LIMIT 20",(gid,)):
                     try:
                         event=json.loads(payload)
-                        value=event["value"]
-                        removed=event["removed"]
-                        description=str(value["name"])[:1000]
-                        if removed: description+="\nCheck official status for resolution details."
-                        e=discord.Embed(title=f"{service} | "+("Incident no longer listed" if removed else "Incident update"),description=description,color=THEME,url=LINKS[service])
-                        if not removed:e.add_field(name="Provider status",value=str(value["status"])[:100])
+                        e=incident_embed(service,event)
                         await c.send(embed=e,allowed_mentions=discord.AllowedMentions.none())
                         sql("DELETE FROM service_outbox WHERE guild=? AND id=?",(gid,oid))
                     except Exception:
