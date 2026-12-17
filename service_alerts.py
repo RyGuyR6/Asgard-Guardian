@@ -10,7 +10,7 @@ from archive import db
 from layout import THEME, canonical
 
 SOURCES={"Discord":"https://discordstatus.com/api/v2/incidents/unresolved.json"}
-BIFROST="🌉・BIFROST | EVENTS & MEDIA"
+MIMIR="📜・MIMIR | PATCH NOTES"
 
 def sql(statement,args=()):
     with closing(db()) as c,c:
@@ -27,12 +27,12 @@ def register(client,tree,guild,owner_only):
         rows=sql("SELECT channel FROM service_config WHERE guild=?",(gid,))
         return int(rows[0][0]) if rows else 0
     def safe(c):
-        return isinstance(c,discord.TextChannel) and c.category and canonical(c.category.name)==BIFROST
-    @group.command(name="configure",description="Enable service alerts in Bifrost; omit channel to disable")
+        return isinstance(c,discord.TextChannel) and c.category and canonical(c.category.name)==MIMIR
+    @group.command(name="configure",description="Enable service alerts in Mimir; omit channel to disable")
     async def configure(i:discord.Interaction,confirm:bool,channel:discord.TextChannel=None):
         if not await owner_only(i):return
         if not confirm or (channel and not safe(channel)):
-            return await i.response.send_message("Confirm and select a Bifrost text channel.",ephemeral=True)
+            return await i.response.send_message("Confirm and select a Mimir text channel.",ephemeral=True)
         async with lock:
             sql("INSERT OR REPLACE INTO service_config VALUES (?,?)",(gid,str(channel.id if channel else 0)))
             sql("DELETE FROM service_state WHERE guild=?",(gid,))
