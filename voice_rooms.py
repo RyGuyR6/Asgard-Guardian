@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import tasks
 from archive import db
-from layout import canonical
+from layout import canonical, small
 
 LONGHOUSE = "🔱・THE LONGHOUSE | VOICE"
 
@@ -31,7 +31,7 @@ def register(client, tree, guild, owner_only):
     @group.command(name="configure",description="Enable a dedicated Join to Create voice channel")
     async def configure(i:discord.Interaction, lobby:discord.VoiceChannel, confirm:bool):
         if not await owner_only(i): return
-        if not confirm or not lobby.category or canonical(lobby.category.name)!=LONGHOUSE or lobby.name.casefold()!="join to create":
+        if not confirm or not lobby.category or canonical(lobby.category.name)!=LONGHOUSE or lobby.name.casefold() not in ("join to create",small("Join to Create")):
             return await i.response.send_message("Create a voice channel named Join to Create in The Longhouse, then confirm.",ephemeral=True)
         if any(int(row[0])==lobby.id for row in rooms()):
             return await i.response.send_message("A temporary room cannot be the lobby.",ephemeral=True)
