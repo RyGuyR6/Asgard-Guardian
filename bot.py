@@ -31,6 +31,7 @@ class Guardian(discord.Client):
         activity_poll.start()
         self.add_view(room_panel)
         room_sweep.start()
+        analytics_poll.start()
 
 client = Guardian(intents=intents, enable_debug_events=True)
 class GuardianTree(app_commands.CommandTree):
@@ -211,6 +212,20 @@ async def on_voice_state_update(member, before, after):
     if _previous_voice:
         await _previous_voice(member, before, after)
     await room_voice(member, before, after)
+
+from analytics import register as register_analytics
+analytics_poll, analytics_join, analytics_leave, analytics_voice, analytics_message = register_analytics(client,tree,GUILD,owner_only)
+def chain_event(name, handler):
+    previous=getattr(client,name,None)
+    async def combined(*args):
+        try:
+            if previous: await previous(*args)
+        finally:
+            await handler(*args)
+    combined.__name__=name
+    client.event(combined)
+for event,handler in (("on_member_join",analytics_join),("on_member_remove",analytics_leave),("on_voice_state_update",analytics_voice),("on_message",analytics_message)):
+    chain_event(event,handler)
 
 if __name__ == "__main__":
     from archive import db
