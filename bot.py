@@ -32,6 +32,7 @@ class Guardian(discord.Client):
         self.add_view(room_panel)
         room_sweep.start()
         analytics_poll.start()
+        backup_poll.start()
 
 client = Guardian(intents=intents, enable_debug_events=True)
 class GuardianTree(app_commands.CommandTree):
@@ -226,6 +227,9 @@ def chain_event(name, handler):
     client.event(combined)
 for event,handler in (("on_member_join",analytics_join),("on_member_remove",analytics_leave),("on_voice_state_update",analytics_voice),("on_message",analytics_message)):
     chain_event(event,handler)
+
+from local_backups import register as register_backups
+backup_poll = register_backups(client,tree,GUILD,owner_only)
 
 if __name__ == "__main__":
     from archive import db
