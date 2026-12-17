@@ -29,6 +29,7 @@ class Guardian(discord.Client):
         patch_poll.start()
         release_poll.start()
         activity_poll.start()
+        room_sweep.start()
 
 client = Guardian(intents=intents, enable_debug_events=True)
 class GuardianTree(app_commands.CommandTree):
@@ -200,6 +201,16 @@ from nordic import register as register_nordic
 register_nordic(tree, GUILD, owner_only, lock)
 from community_posts import register as register_community_posts
 register_community_posts(tree, GUILD, owner_only, lock)
+from voice_rooms import register as register_rooms
+room_sweep, room_voice = register_rooms(client, tree, GUILD, owner_only)
+# Preserve the existing activity voice event handler.
+_previous_voice = getattr(client, "on_voice_state_update", None)
+@client.event
+async def on_voice_state_update(member, before, after):
+    if _previous_voice:
+        await _previous_voice(member, before, after)
+    await room_voice(member, before, after)
+
 if __name__ == "__main__":
     from archive import db
     token = os.environ.get("DISCORD_TOKEN", "").strip()
