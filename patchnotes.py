@@ -1,5 +1,6 @@
 """Opt-in official publisher patch article link announcements."""
 import re
+import os
 from datetime import time, datetime, timezone
 from zoneinfo import ZoneInfo
 import logging
@@ -19,15 +20,22 @@ SOURCES={
 }
 GAMES={"league":("League of Legends","⚔️","Riot Games"),"siege":("Rainbow Six Siege","🛡️","Ubisoft"),"madden":("Madden NFL 27","🏈","EA Sports")}
 
-def patch_embed(game,link,preview=False):
+def patch_embed(game,link,preview=False,avatar=None):
     name,icon,publisher=GAMES[game]
     e=discord.Embed(title=icon+"  "+name+" | Patch notes",url=link,color=THEME,
         description=("**PREVIEW — not a new release**\n" if preview else "**New official update detected**\n")+"Read the publisher's full notes for changes, fixes and balance updates.",timestamp=datetime.now(timezone.utc))
-    e.set_author(name="MIMIR • ASGARD GUARDIAN")
+    e.set_author(name="MIMIR • ASGARD GUARDIAN",icon_url=avatar)
+    art=os.getenv("PATCH_ART_"+game.upper(),"").strip()
+    if art.startswith("https://"):e.set_image(url=art)
     e.add_field(name="Publisher",value=publisher)
-    e.add_field(name="Release notes",value=f"[Read official notes]({link})")
+    e.add_field(name="Source",value="Official publisher website")
     e.set_footer(text="Asgard Guardian • "+("Preview" if preview else "Detected at"))
     return e
+
+def patch_view(link,preview=False):
+    view=discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="Official news" if preview else "Read patch notes",url=link,emoji="📜"))
+    return view
 
 class Links(HTMLParser):
     def __init__(self,game):
@@ -76,7 +84,7 @@ def register(client,tree,guild,owner_only,lock):
     async def preview(i:discord.Interaction,game:str):
         if not await owner_only(i):return
         if game not in SOURCES:return
-        await i.response.send_message(embed=patch_embed(game,SOURCES[game][0],True),ephemeral=True)
+        await i.response.send_message(embed=patch_embed(game,SOURCES[game][0],True,client.user.display_avatar.url),view=patch_view(SOURCES[game][0],True),ephemeral=True)
     @tasks.loop(time=time(hour=10, tzinfo=ZoneInfo("America/Chicago")))
     async def poll():
         g=client.get_guild(guild.id)
@@ -105,7 +113,7 @@ def register(client,tree,guild,owner_only,lock):
                         if not isinstance(dest,discord.TextChannel):continue
                         for link in reversed(parser.urls):
                             if link in seen:continue
-                            await dest.send(embed=patch_embed(game,link),allowed_mentions=discord.AllowedMentions.none())
+                            await dest.send(embed=patch_embed(game,link,avatar=client.user.display_avatar.url),view=patch_view(link),allowed_mentions=discord.AllowedMentions.none())
                             mark(g.id,game,[link])
                 except Exception:
                     logging.exception("Patch check failed: %s",game)
