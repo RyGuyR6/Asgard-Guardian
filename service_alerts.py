@@ -33,19 +33,26 @@ def riot_incidents(data):
             result[kind+":"+str(entry["id"])]={"name":str(title),"status":str(state or kind),"updated":str(entry.get("updated_at") or "")}
     return result
 
-def incident_embed(service,event,preview=False):
+def incident_embed(service,event,preview=False,avatar=None):
     value=event["value"]
     removed=event["removed"]
     status=str(value.get("status","Unknown"))
     color=0x94A3B8 if removed else (0xEF4444 if status.lower() in {"critical","major","major_outage"} else 0xF59E0B)
     e=discord.Embed(title=("⚪  Incident no longer listed" if removed else "⚠️  Service incident update"),color=color,url=LINKS[service],
         description=("**PREVIEW — simulated event**\n" if preview else "")+str(value["name"])[:1000],timestamp=datetime.now(timezone.utc))
-    e.set_author(name="MIMIR • "+service)
-    e.add_field(name="Provider status",value="No longer listed" if removed else status[:100])
-    e.add_field(name="Official status",value=f"[View service status]({LINKS[service]})")
+    e.set_author(name="MIMIR • "+service,icon_url=avatar)
+    art=os.getenv("SERVICE_ICON_DISCORD" if service=="Discord" else "SERVICE_ICON_LEAGUE","").strip()
+    if art.startswith("https://"):e.set_thumbnail(url=art)
+    e.add_field(name="Provider status",value="No longer listed" if removed else status.replace("_"," ").title()[:100])
+    e.add_field(name="Monitoring",value="Official provider feed")
     if removed:e.add_field(name="Note",value="Check the provider for confirmed resolution.",inline=False)
     e.set_footer(text="Asgard Guardian • "+("Preview" if preview else "Delivered at"))
     return e
+
+def incident_view(service):
+    view=discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="Official service status",url=LINKS[service],emoji="🔗"))
+    return view
 
 MIMIR="📜・MIMIR | PATCH NOTES"
 
@@ -111,7 +118,7 @@ def register(client,tree,guild,owner_only):
     async def preview(i:discord.Interaction,service:str,removed:bool=False):
         if not await owner_only(i):return
         if service not in LINKS:return
-        await i.response.send_message(embed=incident_embed(service,{"removed":removed,"value":{"name":"Example service disruption","status":"investigating"}},True),ephemeral=True)
+        await i.response.send_message(embed=incident_embed(service,{"removed":removed,"value":{"name":"Example service disruption","status":"investigating"}},True,client.user.display_avatar.url),view=incident_view(service),ephemeral=True)
     @tasks.loop(minutes=5)
     async def poll():
         nonlocal retry_at
@@ -153,8 +160,8 @@ def register(client,tree,guild,owner_only):
                 for oid,service,payload in sql("SELECT id,service,payload FROM service_outbox WHERE guild=? ORDER BY id LIMIT 20",(gid,)):
                     try:
                         event=json.loads(payload)
-                        e=incident_embed(service,event)
-                        await c.send(embed=e,allowed_mentions=discord.AllowedMentions.none())
+                        e=incident_embed(service,event,avatar=client.user.display_avatar.url)
+                        await c.send(embed=e,view=incident_view(service),allowed_mentions=discord.AllowedMentions.none())
                         sql("DELETE FROM service_outbox WHERE guild=? AND id=?",(gid,oid))
                     except Exception:
                         logging.exception("Service notification delivery failed; retained for retry")
