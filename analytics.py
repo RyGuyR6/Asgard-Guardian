@@ -27,9 +27,8 @@ def register(client,tree,guild,owner_only):
         rows=query("SELECT channel,started,sent FROM analytics_config WHERE guild=?",(gid,))
         return rows[0] if rows else None
     def count(kind):
-        if not config(): return
         day=datetime.now(ZONE).date().isoformat()
-        query("INSERT INTO analytics_daily VALUES (?,?,?,1) ON CONFLICT(guild,day,kind) DO UPDATE SET count=count+1",(gid,day,kind))
+        query("INSERT INTO analytics_daily (guild,day,kind,count) SELECT ?,?,?,1 WHERE EXISTS (SELECT 1 FROM analytics_config WHERE guild=?) ON CONFLICT(guild,day,kind) DO UPDATE SET count=count+1",(gid,day,kind,gid))
     async def observe(member,kind):
         if member.guild.id==guild.id and not member.bot:
             try: count(kind)
