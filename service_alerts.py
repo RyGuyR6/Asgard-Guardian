@@ -1,0 +1,84 @@
+"""Opt-in official Statuspage incident alerts."""
+import asyncio
+import logging
+from contextlib import closing
+import aiohttp
+import discord
+from discord import app_commands
+from discord.ext import tasks
+from archive import db
+from layout import THEME, canonical
+
+SOURCES={"Discord":"https://discordstatus.com/api/v2/incidents/unresolved.json"}
+BIFROST="🌉・BIFROST | EVENTS & MEDIA"
+
+def sql(statement,args=()):
+    with closing(db()) as c,c:
+        c.execute("CREATE TABLE IF NOT EXISTS service_config (guild TEXT PRIMARY KEY, channel TEXT)")
+        c.execute("CREATE TABLE IF NOT EXISTS service_state (guild TEXT, service TEXT, incidents TEXT, PRIMARY KEY(guild,service))")
+        return c.execute(statement,args).fetchall()
+
+def register(client,tree,guild,owner_only):
+    import json
+    group=app_commands.Group(name="services",description="Gaming service incident alerts")
+    gid=str(guild.id)
+    lock=asyncio.Lock()
+    def destination():
+        rows=sql("SELECT channel FROM service_config WHERE guild=?",(gid,))
+        return int(rows[0][0]) if rows else 0
+    def safe(c):
+        return isinstance(c,discord.TextChannel) and c.category and canonical(c.category.name)==BIFROST
+    @group.command(name="configure",description="Enable service alerts in Bifrost; omit channel to disable")
+    async def configure(i:discord.Interaction,confirm:bool,channel:discord.TextChannel=None):
+        if not await owner_only(i):return
+        if not confirm or (channel and not safe(channel)):
+            return await i.response.send_message("Confirm and select a Bifrost text channel.",ephemeral=True)
+        async with lock:
+            sql("INSERT OR REPLACE INTO service_config VALUES (?,?)",(gid,str(channel.id if channel else 0)))
+            sql("DELETE FROM service_state WHERE guild=?",(gid,))
+        await i.response.send_message("Service alerts enabled; initial scan establishes baseline." if channel else "Service alerts disabled.",ephemeral=True)
+    @group.command(name="status",description="Show configured monitoring and official status links")
+    async def status(i:discord.Interaction):
+        if not await owner_only(i):return
+        rows=sql("SELECT service,incidents FROM service_state WHERE guild=?",(gid,))
+        lines=[f"Monitoring: {'enabled' if destination() else 'disabled'}","Discord: "+(str(len(json.loads(rows[0][1])))+" last observed unresolved incidents" if rows else "awaiting baseline"),"Other services: manual official links only","Riot: https://status.riotgames.com/","Ubisoft: https://www.ubisoft.com/en-us/game/rainbow-six/siege/status","EA: https://help.ea.com/en/help/faq/are-ea-servers-down/","Steam: https://store.steampowered.com/stats/"]
+        await i.response.send_message("\n".join(lines),ephemeral=True)
+    @tasks.loop(minutes=5)
+    async def poll():
+        async with lock:
+            channel=destination()
+            g=client.get_guild(guild.id)
+            if not channel or not g or g.unavailable:return
+            try:
+                c=await g.fetch_channel(channel)
+                if not safe(c):return
+                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
+                    for service,url in SOURCES.items():
+                        async with session.get(url,allow_redirects=False) as response:
+                            response.raise_for_status()
+                            if response.status!=200:raise ValueError("Unexpected status")
+                            raw=bytearray()
+                            async for chunk in response.content.iter_chunked(65536):
+                                raw.extend(chunk)
+                                if len(raw)>2000000:raise ValueError("Response too large")
+                            data=json.loads(raw)
+                        incidents=data["incidents"]
+                        if not isinstance(incidents,list):raise ValueError("Invalid incident list")
+                        current={x["id"]:{"name":x["name"],"status":x["status"]} for x in incidents}
+                        rows=sql("SELECT incidents FROM service_state WHERE guild=? AND service=?",(gid,service))
+                        if rows:
+                            old=json.loads(rows[0][0])
+                            for key,value in current.items():
+                                if old.get(key)!=value:
+                                    e=discord.Embed(title=f"{service} | Incident update",description=str(value["name"])[:1000],color=THEME,url="https://discordstatus.com/")
+                                    e.add_field(name="Provider status",value=str(value["status"])[:100])
+                                    await c.send(embed=e,allowed_mentions=discord.AllowedMentions.none())
+                            for key,value in old.items():
+                                if key not in current:
+                                    await c.send(embed=discord.Embed(title=f"{service} | Incident no longer listed",description=str(value["name"])[:1000]+"\nCheck official status for resolution details.",color=THEME,url="https://discordstatus.com/"),allowed_mentions=discord.AllowedMentions.none())
+                        sql("INSERT OR REPLACE INTO service_state VALUES (?,?,?)",(gid,service,json.dumps(current)))
+            except Exception:logging.exception("Service monitoring failed")
+    @poll.before_loop
+    async def ready():await client.wait_until_ready()
+    tree.add_command(group,guild=guild)
+    return poll
