@@ -19,10 +19,12 @@ intents = discord.Intents.default()
 intents.members = True
 intents.presences = True
 
+
 class Guardian(discord.Client):
     async def close(self):
         watchdog.cancel()
-        for _,_,worker in WORKERS: worker.cancel()
+        for _, _, worker in WORKERS:
+            worker.cancel()
         await super().close()
 
     async def setup_hook(self):
@@ -41,7 +43,10 @@ class Guardian(discord.Client):
         service_poll.start()
         watchdog.start()
 
+
 client = Guardian(intents=intents, enable_debug_events=True)
+
+
 class GuardianTree(app_commands.CommandTree):
     async def interaction_check(self, interaction):
         logging.info("Command received: guild=%s command=%s", interaction.guild_id, (interaction.data or {}).get("name"))
@@ -60,11 +65,14 @@ class GuardianTree(app_commands.CommandTree):
             except discord.HTTPException:
                 logging.exception("Could not send command error followup")
 
+
 tree = GuardianTree(client)
+
 
 @client.event
 async def on_ready():
     logging.info("Guardian ready: bot=%s guilds=%s configured=%s", client.user.id, [g.id for g in client.guilds], GUILD_ID)
+
 
 @client.event
 async def on_socket_raw_receive(message):
@@ -79,34 +87,50 @@ async def on_socket_raw_receive(message):
         data = event.get("d") or {}
         logging.info("Gateway INTERACTION_CREATE: guild=%s application=%s type=%s", data.get("guild_id"), data.get("application_id"), data.get("type"))
 
+
 @tree.command(name="ping", guild=GUILD, description="Minimal Guardian connectivity test")
 async def ping(i: discord.Interaction):
     logging.info("Ping callback entered")
     await i.response.send_message("Pong!", ephemeral=True)
     logging.info("Ping response sent")
 
+
 setup = app_commands.Group(name="setup", description="Administrator server setup")
 server = app_commands.Group(name="server", description="Server inspection")
 
+
+def is_configured_guild_owner(i):
+    """Return true only for the actual owner of Guardian's configured server."""
+    return bool(
+        i.guild_id == GUILD_ID
+        and i.guild is not None
+        and i.user.id == i.guild.owner_id
+    )
+
+
 async def owner_only(i):
-    if i.guild_id != GUILD_ID or i.guild is None or not (i.user.id == i.guild.owner_id or i.permissions.administrator):
-        await i.response.send_message("Only administrators of the configured server can use this command.", ephemeral=True)
+    if not is_configured_guild_owner(i):
+        await i.response.send_message("Only the owner of the configured server can use this command.", ephemeral=True)
         return False
     return True
 
+
 @setup.command(name="preview", description="Preview proposed layout; no changes")
 async def preview(i: discord.Interaction):
-    if not await owner_only(i): return
+    if not await owner_only(i):
+        return
     e = discord.Embed(title="Asgard Guardian | Layout preview", color=THEME)
     for category, texts, voices in LAYOUT:
-        e.add_field(name=category, value="\n".join(["# "+x for x in texts]+["Voice: "+x for x in voices]), inline=False)
+        e.add_field(name=category, value="\n".join(["# " + x for x in texts] + ["Voice: " + x for x in voices]), inline=False)
     e.add_field(name=STAFF[0], value="Deferred until staff permissions are approved.", inline=False)
     e.set_footer(text="Existing channels are preserved; no roles or permissions are changed.")
     await i.response.send_message(embed=e, ephemeral=True)
 
+
 @setup.command(name="apply", description="Create missing public-layout channels only")
 async def apply(i: discord.Interaction, confirm: bool):
-    if not await owner_only(i): return
+    if not await owner_only(i):
+        return
     if not confirm:
         await i.response.send_message("Run preview first, then explicitly confirm.", ephemeral=True)
         return
@@ -119,7 +143,7 @@ async def apply(i: discord.Interaction, confirm: bool):
             for name, texts, voices in LAYOUT:
                 matches = [c for c in channels if isinstance(c, discord.CategoryChannel) and canonical(c.name) == name]
                 if len(matches) > 1:
-                    skipped.append(name+" (ambiguous)")
+                    skipped.append(name + " (ambiguous)")
                     continue
                 if matches:
                     category = matches[0]
@@ -132,7 +156,7 @@ async def apply(i: discord.Interaction, confirm: bool):
                         existing = [c for c in channels if canonical(c.name) == channel_name]
                         if existing:
                             if not any(isinstance(c, cls) and c.category_id == category.id for c in existing):
-                                skipped.append(channel_name+" (existing elsewhere or different type)")
+                                skipped.append(channel_name + " (existing elsewhere or different type)")
                             continue
                         channel = await factory(channel_name, reason="Administrator-approved Guardian setup")
                         channels.append(channel)
@@ -140,18 +164,22 @@ async def apply(i: discord.Interaction, confirm: bool):
         except discord.HTTPException as exc:
             logging.warning("Setup stopped: %s", exc)
             skipped.append("Setup stopped after partial changes; review and retry.")
-        await i.followup.send("Created: "+str(len(created))+"\n"+("\n".join(created) or "None")+"\nReview: "+("\n".join(skipped) or "None"), ephemeral=True)
+        await i.followup.send("Created: " + str(len(created)) + "\n" + ("\n".join(created) or "None") + "\nReview: " + ("\n".join(skipped) or "None"), ephemeral=True)
+
 
 @server.command(name="audit", description="Inspect roles and channel counts")
 async def audit(i: discord.Interaction):
-    if not await owner_only(i): return
-    roles = sorted(i.guild.roles, key=lambda r:r.position, reverse=True)
+    if not await owner_only(i):
+        return
+    roles = sorted(i.guild.roles, key=lambda r: r.position, reverse=True)
     lines = [f"{r.name}: {r.id} | permissions={r.permissions.value}" for r in roles]
-    await i.response.send_message(f"Channels: {len(i.guild.channels)} | Roles: {len(roles)}\n"+("\n".join(lines))[:1700], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+    await i.response.send_message(f"Channels: {len(i.guild.channels)} | Roles: {len(roles)}\n" + ("\n".join(lines))[:1700], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
 
 @tree.command(name="health", guild=GUILD, description="Administrator service health dashboard")
 async def health(i: discord.Interaction):
-    if not await owner_only(i): return
+    if not await owner_only(i):
+        return
     await i.response.defer(ephemeral=True)
     try:
         counts = await asyncio.to_thread(database_status, GUILD_ID)
@@ -162,11 +190,11 @@ async def health(i: discord.Interaction):
     e = discord.Embed(title="Asgard Guardian | System health", color=THEME,
         description=f"Gateway latency: {client.latency*1000:.0f} ms\nProcess uptime: {int(time.monotonic()-START)} seconds\nDatabase: {database}")
     for label, name, worker in WORKERS:
-
         e.add_field(name=label, value=worker_status(name, worker, counts), inline=False)
     e.add_field(name="Supervisor", value="Running" if watchdog.is_running() else "Stopped", inline=False)
     e.set_footer(text="Worker state is not proof of successful provider checks. Warning history resets on restart.")
-    await i.followup.send(embed=e, ephemeral=True)
+    await i.response.send_message(embed=e, ephemeral=True)
+
 
 from archive import register
 register(server, owner_only, lock)
@@ -214,41 +242,51 @@ from voice_rooms import register as register_rooms
 room_sweep, room_voice, room_panel = register_rooms(client, tree, GUILD, owner_only)
 # Preserve the existing activity voice event handler.
 _previous_voice = getattr(client, "on_voice_state_update", None)
+
+
 @client.event
 async def on_voice_state_update(member, before, after):
     if _previous_voice:
         await _previous_voice(member, before, after)
     await room_voice(member, before, after)
 
+
 from analytics import register as register_analytics
-analytics_poll, analytics_join, analytics_leave, analytics_voice, analytics_message = register_analytics(client,tree,GUILD,owner_only)
+analytics_poll, analytics_join, analytics_leave, analytics_voice, analytics_message = register_analytics(client, tree, GUILD, owner_only)
+
+
 def chain_event(name, handler):
-    previous=getattr(client,name,None)
+    previous = getattr(client, name, None)
+
     async def combined(*args):
         try:
-            if previous: await previous(*args)
+            if previous:
+                await previous(*args)
         finally:
             await handler(*args)
-    combined.__name__=name
+    combined.__name__ = name
     client.event(combined)
-for event,handler in (("on_member_join",analytics_join),("on_member_remove",analytics_leave),("on_voice_state_update",analytics_voice),("on_message",analytics_message)):
-    chain_event(event,handler)
+
+
+for event, handler in (("on_member_join", analytics_join), ("on_member_remove", analytics_leave), ("on_voice_state_update", analytics_voice), ("on_message", analytics_message)):
+    chain_event(event, handler)
+
 
 from local_backups import register as register_backups
-backup_poll = register_backups(client,tree,GUILD,owner_only)
+backup_poll = register_backups(client, tree, GUILD, owner_only)
 
 from service_alerts import register as register_services
-service_poll = register_services(client,tree,GUILD,owner_only)
+service_poll = register_services(client, tree, GUILD, owner_only)
 
 from worker_supervisor import supervise
 WORKERS = (
-    ("Twitch","twitch",twitch_poll), ("YouTube","youtube",youtube_poll),
-    ("Audit mirror","audit_mirror",audit_poll), ("Patch notes","patchnotes",patch_poll),
-    ("Deployment announcements","release_notes",release_poll), ("Member activity","activity",activity_poll),
-    ("Voice cleanup","voice_rooms",room_sweep), ("Analytics","analytics",analytics_poll),
-    ("Backups","local_backups",backup_poll), ("Service alerts","service_alerts",service_poll),
+    ("Twitch", "twitch", twitch_poll), ("YouTube", "youtube", youtube_poll),
+    ("Audit mirror", "audit_mirror", audit_poll), ("Patch notes", "patchnotes", patch_poll),
+    ("Deployment announcements", "release_notes", release_poll), ("Member activity", "activity", activity_poll),
+    ("Voice cleanup", "voice_rooms", room_sweep), ("Analytics", "analytics", analytics_poll),
+    ("Backups", "local_backups", backup_poll), ("Service alerts", "service_alerts", service_poll),
 )
-watchdog=supervise(client,[(name,worker) for _,name,worker in WORKERS])
+watchdog = supervise(client, [(name, worker) for _, name, worker in WORKERS])
 
 if __name__ == "__main__":
     from archive import db
