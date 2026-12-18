@@ -134,12 +134,12 @@ def register(client, tree, guild, owner_only):
 
         async def on_submit(self,i):
             await i.response.defer(ephemeral=True)
-            async with lock:
-                c=await owned(i)
-                if not c or c.id!=self.channel_id:
-                    return await i.followup.send("Room ownership changed or you left the room.",ephemeral=True)
-                value=self.value.value.strip()
-                try:
+            try:
+                async with lock:
+                    c=await owned(i)
+                    if not c or c.id!=self.channel_id:
+                        return await i.followup.send("Room ownership changed or you left the room.",ephemeral=True)
+                    value=self.value.value.strip()
                     if self.action=="Rename room":
                         if not value: return await i.followup.send("Enter a room name.",ephemeral=True)
                         await c.edit(name=value,reason="Guardian room owner rename")
@@ -152,19 +152,29 @@ def register(client, tree, guild, owner_only):
                         if not target or any(owner==value for cid,owner,cat in rooms()):
                             return await i.followup.send("Choose another member in your room who does not already own a room.",ephemeral=True)
                         store("UPDATE voice_rooms SET owner=? WHERE guild=? AND channel=? AND owner=?",(value,gid,str(c.id),str(i.user.id)))
+                await i.followup.send("Room updated.",ephemeral=True)
+            except Exception:
+                logging.exception("Voice control modal submit failed: action=%s user=%s guild=%s",self.action,i.user.id,i.guild_id)
+                try:
+                    await i.followup.send("Guardian couldn't update this room. Please try again; the error was logged.",ephemeral=True)
                 except discord.HTTPException:
-                    return await i.followup.send("Discord rejected the change.",ephemeral=True)
-            await i.followup.send("Room updated.",ephemeral=True)
+                    logging.exception("Could not send voice control modal error")
 
     class Panel(discord.ui.View):
         def __init__(self):
             super().__init__(timeout=None)
 
         async def modal(self,i,action):
+            # Modal interactions must receive their initial response immediately;
+            # defer is not allowed before send_modal. Avoid database reads here.
+            logging.info("Voice control button received: action=%s user=%s guild=%s",action,i.user.id,i.guild_id)
             try:
-                c=await owned(i)
-                if not c:
+                if i.guild_id!=guild.id or not isinstance(i.user,discord.Member) or not i.user.voice:
                     return await i.response.send_message("Join your own temporary room first.",ephemeral=True)
+                c=i.user.voice.channel
+                if not isinstance(c,discord.VoiceChannel) or not c.category or canonical(c.category.name)!=LONGHOUSE or c.name.casefold() in ("join to create",small("Join to Create")):
+                    return await i.response.send_message("Join your own temporary room first.",ephemeral=True)
+                # Ownership is checked after the modal is submitted, after deferring.
                 await i.response.send_modal(RoomInput(action,c.id))
             except Exception:
                 logging.exception("Voice control button failed: action=%s user=%s guild=%s",action,i.user.id,i.guild_id)
@@ -188,18 +198,26 @@ def register(client, tree, guild, owner_only):
 
         @discord.ui.button(label="Room Info",emoji="ℹ️",custom_id="guardian:room:info")
         async def info_button(self,i,button):
+            logging.info("Voice room info button received: user=%s guild=%s",i.user.id,i.guild_id)
             try:
+                # Acknowledge before checking room ownership in SQLite.
+                await i.response.defer(ephemeral=True)
                 c=await owned(i)
                 if not c:
-                    return await i.response.send_message("Join your own temporary room first.",ephemeral=True)
-                await i.response.send_message(f"Room: {c.name} | Members: {len(c.members)} | Limit: {c.user_limit or 'Unlimited'}",ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+                    return await i.followup.send("Join your own temporary room first.",ephemeral=True)
+                await i.followup.send(f"Room: {c.name} | Members: {len(c.members)} | Limit: {c.user_limit or 'Unlimited'}",ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
             except Exception:
                 logging.exception("Voice room info button failed: user=%s guild=%s",i.user.id,i.guild_id)
-                if not i.response.is_done():
+                if i.response.is_done():
+                    try:
+                        await i.followup.send("Guardian couldn't load room info. Please try again; the error was logged.",ephemeral=True)
+                    except discord.HTTPException:
+                        logging.exception("Could not send voice room info error")
+                else:
                     try:
                         await i.response.send_message("Guardian couldn't load room info. Please try again; the error was logged.",ephemeral=True)
                     except discord.HTTPException:
-                        logging.exception("Could not acknowledge failed room info button")
+                        logging.exception("Could not acknowledge failed voice room info button")
 
     @group.command(name="panel",description="Publish or update the persistent voice control panel")
     async def panel(i:discord.Interaction,channel:discord.TextChannel,confirm:bool):
