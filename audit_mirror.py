@@ -111,20 +111,28 @@ def describe(value, key=None):
 
 
 def target_label(entry, target, target_id, action_name):
+    target_type = safe_attr(entry, "target_type")
+    kind = getattr(target_type, "name", str(target_type)) if target_type else ""
     if target is not None:
         target_id = safe_attr(target, "id", target_id)
         name = safe_attr(target, "display_name") or safe_attr(target, "name")
         if name:
-            kind = "Member" if safe_attr(target, "display_name") else "Role" if target.__class__.__name__ == "Role" else "Channel"
+            if isinstance(target, (discord.Member, discord.User)):
+                kind = "Member"
+            elif isinstance(target, discord.Role):
+                kind = "Role"
+            elif isinstance(target, discord.abc.GuildChannel):
+                kind = "Channel"
+            elif kind:
+                kind = kind.replace("_", " ").title()
+            else:
+                kind = next((candidate for candidate in ("channel", "role", "member", "guild", "invite", "webhook") if candidate in action_name.lower()), "Target").title()
             return f"{kind}: {name}" + (f" (ID {target_id})" if target_id is not None else "")
     if target_id is None:
         return "Not provided"
-    target_type = safe_attr(entry, "target_type")
-    kind = getattr(target_type, "name", str(target_type)) if target_type else ""
     if not kind:
         kind = next((candidate for candidate in ("channel", "role", "member", "guild", "invite", "webhook") if candidate in action_name.lower()), "target")
     return f"{kind.replace('_', ' ').title()} ID {target_id} (not resolved)"
-
 
 def render(entry):
     action = safe_attr(entry, "action")
