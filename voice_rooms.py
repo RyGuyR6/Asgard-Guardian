@@ -161,9 +161,18 @@ def register(client, tree, guild, owner_only):
             super().__init__(timeout=None)
 
         async def modal(self,i,action):
-            c=await owned(i)
-            if not c: return await i.response.send_message("Join your own temporary room first.",ephemeral=True)
-            await i.response.send_modal(RoomInput(action,c.id))
+            try:
+                c=await owned(i)
+                if not c:
+                    return await i.response.send_message("Join your own temporary room first.",ephemeral=True)
+                await i.response.send_modal(RoomInput(action,c.id))
+            except Exception:
+                logging.exception("Voice control button failed: action=%s user=%s guild=%s",action,i.user.id,i.guild_id)
+                if not i.response.is_done():
+                    try:
+                        await i.response.send_message("Guardian couldn't open this control. Please try again; the error was logged.",ephemeral=True)
+                    except discord.HTTPException:
+                        logging.exception("Could not acknowledge failed voice control button")
 
         @discord.ui.button(label="Rename Room",emoji="✏️",custom_id="guardian:room:rename",style=discord.ButtonStyle.primary)
         async def rename_button(self,i,button):
@@ -179,9 +188,18 @@ def register(client, tree, guild, owner_only):
 
         @discord.ui.button(label="Room Info",emoji="ℹ️",custom_id="guardian:room:info")
         async def info_button(self,i,button):
-            c=await owned(i)
-            if not c: return await i.response.send_message("Join your own temporary room first.",ephemeral=True)
-            await i.response.send_message(f"Room: {c.name} | Members: {len(c.members)} | Limit: {c.user_limit or 'Unlimited'}",ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+            try:
+                c=await owned(i)
+                if not c:
+                    return await i.response.send_message("Join your own temporary room first.",ephemeral=True)
+                await i.response.send_message(f"Room: {c.name} | Members: {len(c.members)} | Limit: {c.user_limit or 'Unlimited'}",ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+            except Exception:
+                logging.exception("Voice room info button failed: user=%s guild=%s",i.user.id,i.guild_id)
+                if not i.response.is_done():
+                    try:
+                        await i.response.send_message("Guardian couldn't load room info. Please try again; the error was logged.",ephemeral=True)
+                    except discord.HTTPException:
+                        logging.exception("Could not acknowledge failed room info button")
 
     @group.command(name="panel",description="Publish or update the persistent voice control panel")
     async def panel(i:discord.Interaction,channel:discord.TextChannel,confirm:bool):
