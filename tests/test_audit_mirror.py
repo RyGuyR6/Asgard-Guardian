@@ -38,10 +38,9 @@ class AuditTests(unittest.TestCase):
 
     def test_render_missing_target_does_not_raise(self):
         embed = render(BrokenTargetEntry())
-        target = next(field.value for field in embed.fields if field.name == "Target")
-        self.assertEqual(target, "No target was provided for this audit entry.")
+        self.assertIn("**Target:** Not provided", embed.description)
 
-    def test_render_unresolved_target_id(self):
+    def test_render_unresolved_target_is_readable(self):
         entry = SimpleNamespace(
             action=SimpleNamespace(name="channel_delete"),
             created_at=discord.utils.utcnow(),
@@ -55,5 +54,25 @@ class AuditTests(unittest.TestCase):
             id=789,
         )
         embed = render(entry)
-        target = next(field.value for field in embed.fields if field.name == "Target")
-        self.assertEqual(target, "Unresolved target (ID 456)")
+        self.assertIn("Channel ID 456 (not resolved)", embed.description)
+
+    def test_channel_delete_formats_changes_for_mobile(self):
+        entry = SimpleNamespace(
+            action=SimpleNamespace(name="channel_delete"),
+            created_at=discord.utils.utcnow(),
+            user=SimpleNamespace(name="Guardian", display_name="Guardian"),
+            user_id=123,
+            _target_id=456,
+            target=SimpleNamespace(id=456),
+            reason="Guardian empty temporary room",
+            before={"name": "RyGuy • Room", "bitrate": 64000, "type": "voice", "user_limit": 0},
+            after={},
+            id=789,
+        )
+        embed = render(entry)
+        self.assertEqual(embed.title, "Channel Delete")
+        self.assertIn("**Target:** Channel ID 456 (not resolved)", embed.description)
+        changes = embed.fields[0].value
+        self.assertIn("**Bitrate:** 64 kbps → Removed", changes)
+        self.assertIn("**User limit:** Unlimited → Removed", changes)
+        self.assertNotIn("<Object id=", changes)
