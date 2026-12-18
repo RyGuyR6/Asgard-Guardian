@@ -99,18 +99,25 @@ setup = app_commands.Group(name="setup", description="Administrator server setup
 server = app_commands.Group(name="server", description="Server inspection")
 
 
-def is_configured_guild_owner(i):
-    """Return true only for the actual owner of Guardian's configured server."""
+def is_authorized_server_admin(i):
+    """Allow the configured guild owner or a member with the Administrator permission."""
+    permissions = getattr(i.user, "guild_permissions", None)
     return bool(
         i.guild_id == GUILD_ID
         and i.guild is not None
-        and i.user.id == i.guild.owner_id
+        and (
+            i.user.id == i.guild.owner_id
+            or getattr(permissions, "administrator", False)
+        )
     )
 
 
 async def owner_only(i):
-    if not is_configured_guild_owner(i):
-        await i.response.send_message("Only the owner of the configured server can use this command.", ephemeral=True)
+    if not is_authorized_server_admin(i):
+        await i.response.send_message(
+            "Only the configured server owner or a server Administrator can use this command.",
+            ephemeral=True,
+        )
         return False
     return True
 
