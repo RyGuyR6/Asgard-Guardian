@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-from audit_mirror import state, describe, render
+from audit_mirror import state, describe, render, target_label
 import discord
 
 
@@ -55,6 +55,11 @@ class AuditTests(unittest.TestCase):
         )
         embed = render(entry)
         self.assertIn("Channel ID 456 (not resolved)", embed.description)
+
+    def test_resolved_member_is_not_mislabeled_as_channel(self):
+        entry = SimpleNamespace(target_type=SimpleNamespace(name="user"))
+        target = SimpleNamespace(id=456, name="Apollo")
+        self.assertEqual(target_label(entry, target, 456, "Member Join"), "User: Apollo (ID 456)")
 
     def test_channel_delete_formats_changes_for_mobile(self):
         entry = SimpleNamespace(
