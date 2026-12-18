@@ -11,7 +11,7 @@ class StartupTests(unittest.TestCase):
             [
                 sys.executable,
                 "-c",
-                "import bot; names={c.name for c in bot.tree.get_commands(guild=bot.GUILD)}; assert {'update','changelog','patchnotes','health','version'} <= names",
+                "import bot; names={c.name for c in bot.tree.get_commands(guild=bot.GUILD)}; assert {'update','changelog','patchnotes','communitypost','health','version'} <= names; patchnotes=next(c for c in bot.tree.get_commands(guild=bot.GUILD) if c.name=='patchnotes'); assert {'configure','preview','status'} <= {c.name for c in patchnotes.commands}; community=next(c for c in bot.tree.get_commands(guild=bot.GUILD) if c.name=='communitypost'); assert {'welcome','rules','status'} <= {c.name for c in community.commands}",
             ],
             env=env,
             check=True,
