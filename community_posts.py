@@ -58,6 +58,36 @@ def register(tree,guild,owner_only,lock):
             with db() as con:
                 con.execute("INSERT OR REPLACE INTO community_posts VALUES (?,?,?,?)",(str(i.guild_id),kind,str(dest.id),str(message.id)))
             await i.followup.send(f"Published: {message.jump_url}",ephemeral=True)
+    @group.command(name="status", description="Check whether the welcome and rules posts are published")
+    async def status(i: discord.Interaction):
+        if not await owner_only(i):
+            return
+        await i.response.defer(ephemeral=True)
+        with db() as con:
+            con.execute("CREATE TABLE IF NOT EXISTS community_posts (guild TEXT, kind TEXT, channel TEXT, message TEXT, PRIMARY KEY(guild,kind))")
+            rows = dict((kind, (channel, message)) for kind, channel, message in con.execute(
+                "SELECT kind,channel,message FROM community_posts WHERE guild=?", (str(i.guild_id),)
+            ))
+        lines = ["Community information posts:"]
+        for kind, label in (("welcome", "Welcome post"), ("rules", "Rules post")):
+            row = rows.get(kind)
+            if not row:
+                lines.append(f"{label}: Not published")
+                continue
+            channel_id, message_id = row
+            try:
+                dest = await i.guild.fetch_channel(int(channel_id))
+                if not isinstance(dest, discord.TextChannel):
+                    lines.append(f"{label}: saved destination is not a text channel (ID {channel_id})")
+                    continue
+                message = await dest.fetch_message(int(message_id))
+                lines.append(f"{label}: live in {dest.mention} — {message.jump_url}")
+            except discord.NotFound:
+                lines.append(f"{label}: saved channel or post is missing (channel ID {channel_id})")
+            except discord.HTTPException:
+                lines.append(f"{label}: could not be checked (channel ID {channel_id})")
+        await i.followup.send("\n".join(lines), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
     @group.command(name="rules",description="Preview or publish the rules post")
     async def rules(i:discord.Interaction,confirm:bool=False):
         await publish(i,"rules",confirm)
