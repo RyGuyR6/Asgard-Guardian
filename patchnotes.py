@@ -79,6 +79,30 @@ def register(client,tree,guild,owner_only,lock):
         async with lock:
             store(i.guild_id,game,channel.id if channel else 0)
         await i.followup.send("Saved. First successful check establishes a baseline.",ephemeral=True)
+    @group.command(name="status", description="Show configured destinations and feed baselines")
+    async def status(i: discord.Interaction):
+        if not await owner_only(i):
+            return
+        await i.response.defer(ephemeral=True)
+        lines = ["Patch-note channels (read-only; this does not reset baselines):"]
+        for game, (name, _, _) in GAMES.items():
+            channel_id, seen = store(i.guild_id, game)
+            if not channel_id:
+                lines.append(f"{name}: Disabled")
+                continue
+            try:
+                dest = await i.guild.fetch_channel(channel_id)
+                if not isinstance(dest, discord.TextChannel):
+                    lines.append(f"{name}: configured destination is not a text channel (ID {channel_id})")
+                    continue
+                baseline = f"Baseline ready ({len(seen)} article links recorded)" if seen else "Waiting for the first successful feed check"
+                lines.append(f"{name}: {dest.mention} — {baseline}")
+            except discord.NotFound:
+                lines.append(f"{name}: destination missing (ID {channel_id})")
+            except discord.HTTPException:
+                lines.append(f"{name}: destination could not be checked (ID {channel_id})")
+        await i.followup.send("\n".join(lines), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
     @group.command(name="preview",description="Privately preview a patch announcement")
     @app_commands.choices(game=[app_commands.Choice(name=x,value=x) for x in SOURCES])
     async def preview(i:discord.Interaction,game:str):
