@@ -18,15 +18,17 @@ class StartupTests(unittest.TestCase):
             timeout=30,
         )
 
-    def test_sensitive_commands_require_actual_configured_owner(self):
+    def test_sensitive_commands_allow_owner_and_administrators_only_in_configured_guild(self):
         env = dict(os.environ, DISCORD_GUILD_ID="123456789012345678")
         code = """from types import SimpleNamespace
 import bot
 guild=SimpleNamespace(owner_id=42)
-def interaction(user_id, admin=False):
-    return SimpleNamespace(guild_id=bot.GUILD_ID, guild=guild, user=SimpleNamespace(id=user_id), permissions=SimpleNamespace(administrator=admin))
-assert bot.is_configured_guild_owner(interaction(42))
-assert not bot.is_configured_guild_owner(interaction(99, admin=True))
-assert not bot.is_configured_guild_owner(SimpleNamespace(guild_id=999, guild=guild, user=SimpleNamespace(id=42)))
+def interaction(user_id, admin=False, guild_id=None):
+    member=SimpleNamespace(id=user_id, guild_permissions=SimpleNamespace(administrator=admin))
+    return SimpleNamespace(guild_id=bot.GUILD_ID if guild_id is None else guild_id, guild=guild, user=member)
+assert bot.is_authorized_server_admin(interaction(42))
+assert bot.is_authorized_server_admin(interaction(99, admin=True))
+assert not bot.is_authorized_server_admin(interaction(99))
+assert not bot.is_authorized_server_admin(interaction(42, guild_id=999))
 """
         subprocess.run([sys.executable, "-c", code], env=env, check=True, timeout=30)
