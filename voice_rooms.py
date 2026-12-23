@@ -16,6 +16,16 @@ def store(sql, args=()):
         con.execute("CREATE TABLE IF NOT EXISTS voice_rooms (guild TEXT, channel TEXT PRIMARY KEY, owner TEXT NOT NULL, category TEXT NOT NULL)")
         return con.execute(sql,args).fetchall()
 
+async def create_temporary_room(member, lobby):
+    """Create at the guild's current maximum permitted voice bitrate."""
+    return await member.guild.create_voice_channel(
+        name=f"{member.display_name[:70]} • Room",
+        category=lobby.category,
+        overwrites=lobby.overwrites,
+        bitrate=int(member.guild.bitrate_limit),
+        reason="Guardian temporary room",
+    )
+
 def register(client, tree, guild, owner_only):
     group = app_commands.Group(name="room",description="Longhouse temporary voice rooms")
     lock = asyncio.Lock()
@@ -91,9 +101,7 @@ def register(client, tree, guild, owner_only):
             if len(rooms())>=25: return
             # Copy lobby restrictions rather than granting new access.
             try:
-                c=await member.guild.create_voice_channel(
-                    name=f"{member.display_name[:70]} • Room",category=lobby.category,
-                    overwrites=lobby.overwrites,reason="Guardian temporary room")
+                c=await create_temporary_room(member,lobby)
                 store("INSERT INTO voice_rooms VALUES (?,?,?,?)",(gid,str(c.id),str(member.id),str(lobby.category_id)))
                 if member.voice and member.voice.channel==lobby:
                     await member.move_to(c,reason="Guardian temporary room")
@@ -205,7 +213,7 @@ def register(client, tree, guild, owner_only):
                 c=await owned(i)
                 if not c:
                     return await i.followup.send("Join your own temporary room first.",ephemeral=True)
-                await i.followup.send(f"Room: {c.name} | Members: {len(c.members)} | Limit: {c.user_limit or 'Unlimited'}",ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+                await i.followup.send(f"Room: {c.name} | Members: {len(c.members)} | Limit: {c.user_limit or 'Unlimited'} | Bitrate: {c.bitrate // 1000} kbps",ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
             except Exception:
                 logging.exception("Voice room info button failed: user=%s guild=%s",i.user.id,i.guild_id)
                 if i.response.is_done():
