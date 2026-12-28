@@ -5,7 +5,7 @@ import discord
 from worker_supervisor import RESTARTS
 
 ERRORS = {}
-MODULES = {"twitch", "youtube", "audit_mirror", "patchnotes", "release_notes", "activity", "voice_rooms", "analytics", "local_backups", "service_alerts"}
+MODULES = {"twitch", "youtube", "audit_mirror", "patchnotes", "release_notes", "activity", "voice_rooms", "analytics", "local_backups", "service_alerts", "editing_notifications"}
 
 class HealthLog(logging.Handler):
     def emit(self, record):
@@ -25,7 +25,7 @@ def database_status(guild):
         counts = {}
         for name, table in (("twitch", "twitch_watch"), ("youtube", "youtube_watch"),
                             ("audit_mirror", "audit_mirror"), ("patchnotes", "patch_config"),
-                            ("release_notes", "release_state"), ("activity", "activity_config"), ("voice_rooms","voice_config"), ("analytics","analytics_config"), ("local_backups","backup_config"), ("service_alerts","service_config")):
+                            ("release_notes", "release_state"), ("activity", "activity_config"), ("voice_rooms","voice_config"), ("analytics","analytics_config"), ("local_backups","backup_config"), ("service_alerts","service_config"), ("editing_notifications","editing_workspace")):
             if table in tables and "guild" not in {r[1] for r in con.execute("PRAGMA table_info("+table+")")}:
                 counts[name]=None
                 continue
@@ -56,3 +56,4 @@ def worker_status(name, worker, counts):
         state += f"\nLast observed {level.lower()}: <t:{stamp}:R>"
     state += f"\nSupervisor restarts: {RESTARTS.get(name,0)}"
     return state
+

@@ -41,6 +41,7 @@ class Guardian(discord.Client):
         analytics_poll.start()
         backup_poll.start()
         service_poll.start()
+        editing_poll.start()
         watchdog.start()
 
 
@@ -285,6 +286,9 @@ backup_poll = register_backups(client, tree, GUILD, owner_only)
 from service_alerts import register as register_services
 service_poll = register_services(client, tree, GUILD, owner_only)
 
+from editing_notifications import register as register_editing
+editing_poll = register_editing(client, tree, GUILD, owner_only)
+
 from worker_supervisor import supervise
 WORKERS = (
     ("Twitch", "twitch", twitch_poll), ("YouTube", "youtube", youtube_poll),
@@ -292,6 +296,7 @@ WORKERS = (
     ("Deployment announcements", "release_notes", release_poll), ("Member activity", "activity", activity_poll),
     ("Voice cleanup", "voice_rooms", room_sweep), ("Analytics", "analytics", analytics_poll),
     ("Backups", "local_backups", backup_poll), ("Service alerts", "service_alerts", service_poll),
+    ("KingSmiley editing", "editing_notifications", editing_poll),
 )
 watchdog = supervise(client, [(name, worker) for _, name, worker in WORKERS])
 
