@@ -13,6 +13,7 @@ from discord import app_commands
 from discord.ext import tasks
 
 from archive import db
+from channel_compat import fetch_channels
 
 CATEGORY = "👑・KINGSMILEY | EDITING"
 ALERTS = "editing-notifications"
@@ -86,7 +87,7 @@ async def provision(guild, editor, creator):
     if row and (row["editor"],row["creator"])!=(editor.id,creator.id):
         raise ValueError("A different editing workspace is already registered. Existing channels were left untouched.")
     if row is None:
-        channels=await guild.fetch_channels()
+        channels=await fetch_channels(guild)
         if any(isinstance(c,discord.CategoryChannel) and c.name==CATEGORY for c in channels):
             raise ValueError("A category with this name already exists. Guardian will not take it over.")
         category=await guild.create_category(CATEGORY,overwrites=access_map(guild,editor,creator,bot),reason="Private KingSmiley editing workspace")
@@ -128,8 +129,18 @@ def register(client,tree,guild_ref,owner_only):
         await i.response.defer(ephemeral=True)
         try:
             async with lock:alerts,chat=await provision(i.guild,i.user,creator)
-        except (ValueError,discord.HTTPException) as exc:
-            return await i.followup.send(str(exc) if isinstance(exc,ValueError) else "Discord refused setup. Review Guardian's channel permissions and retry.",ephemeral=True)
+        except (ValueError,discord.HTTPException,discord.InvalidData,sqlite3.Error) as exc:
+            # Never include HTTP request values or webhook secrets in a command response.
+            logging.warning("Editing setup stopped: %s",type(exc).__name__)
+            if isinstance(exc,ValueError):
+                message=str(exc)
+            elif isinstance(exc,discord.InvalidData):
+                message="Discord returned an unsupported channel. Existing channels were left untouched."
+            elif isinstance(exc,sqlite3.Error):
+                message="Guardian could not save the editing workspace. Check its database before retrying."
+            else:
+                message="Discord refused setup. Review Guardian's channel permissions and retry."
+            return await i.followup.send(message,ephemeral=True)
         await i.followup.send(f"Private workspace ready: {alerts.mention} and {chat.mention}. Run /editing link to connect your editing PC. Server administrators can inherently view private Discord channels.",ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
     @group.command(name="link",description="Show the editing webhook privately to the designated editor")
@@ -179,7 +190,7 @@ def register(client,tree,guild_ref,owner_only):
                         description=f"No fresh inventory report since <t:{stamp}:R>. The current remaining clip count is unknown. Check that the editing PC, dashboard and source connection are running."),
                         allowed_mentions=discord.AllowedMentions.none())
                     update(guild.id,notified=now)
-        except (ValueError,discord.HTTPException,OSError,sqlite3.Error):
+        except (ValueError,discord.HTTPException,discord.InvalidData,OSError,sqlite3.Error):
             logging.warning("KingSmiley editing workspace unavailable; check registered members, permissions or Discord connection.")
 
     @monitor.before_loop
