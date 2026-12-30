@@ -36,7 +36,10 @@ class Guardian(discord.Client):
         patch_poll.start()
         release_poll.start()
         activity_poll.start()
-        self.add_view(room_panel)
+        # discord.py constructs its dispatch future only inside a running loop.
+        # Never instantiate a persistent View at synchronous module import.
+        self.room_panel = room_panel_factory()
+        self.room_panel.install_persistent()
         room_sweep.start()
         analytics_poll.start()
         backup_poll.start()
@@ -247,7 +250,7 @@ register_nordic(tree, GUILD, owner_only, lock)
 from community_posts import register as register_community_posts
 register_community_posts(tree, GUILD, owner_only, lock)
 from voice_rooms import register as register_rooms
-room_sweep, room_voice, room_panel = register_rooms(client, tree, GUILD, owner_only)
+room_sweep, room_voice, room_panel_factory = register_rooms(client, tree, GUILD, owner_only)
 # Preserve the existing activity voice event handler.
 _previous_voice = getattr(client, "on_voice_state_update", None)
 
@@ -274,6 +277,15 @@ def chain_event(name, handler):
             await handler(*args)
     combined.__name__ = name
     client.event(combined)
+
+
+async def log_room_component(interaction):
+    panel = getattr(client, "room_panel", None)
+    if panel is not None:
+        await panel.log_component(interaction)
+
+
+chain_event("on_interaction", log_room_component)
 
 
 for event, handler in (("on_member_join", analytics_join), ("on_member_remove", analytics_leave), ("on_voice_state_update", analytics_voice), ("on_message", analytics_message)):
