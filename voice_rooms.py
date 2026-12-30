@@ -9,6 +9,7 @@ from archive import db
 from layout import canonical, small
 
 LONGHOUSE = "🔱・THE LONGHOUSE | VOICE"
+PANEL_IDS = frozenset(f"guardian:room:{name}" for name in ("rename", "limit", "transfer", "info"))
 
 def store(sql, args=()):
     with closing(db()) as con, con:
@@ -30,6 +31,9 @@ def register(client, tree, guild, owner_only):
     group = app_commands.Group(name="room",description="Longhouse temporary voice rooms")
     lock = asyncio.Lock()
     gid = str(guild.id)
+    # A configured panel is bound to the exact persisted guild/channel/message.
+    # Read once on startup, so component acknowledgement never blocks on SQLite.
+    panel_binding = None
 
     def rooms():
         return store("SELECT channel,owner,category FROM voice_rooms WHERE guild=?",(gid,))
@@ -172,6 +176,49 @@ def register(client, tree, guild, owner_only):
         def __init__(self):
             super().__init__(timeout=None)
 
+        def install_persistent(self):
+            nonlocal panel_binding
+            try:
+                store("CREATE TABLE IF NOT EXISTS voice_panel (guild TEXT PRIMARY KEY, channel TEXT, message TEXT)")
+                rows=store("SELECT channel,message FROM voice_panel WHERE guild=?",(gid,))
+                if not rows:
+                    logging.warning("Voice control panel not configured; use /room panel in its Longhouse channel")
+                    return False
+                channel_id,message_id=map(int,rows[0])
+                if channel_id<=0 or message_id<=0 or not self.is_persistent() or {item.custom_id for item in self.children}!=PANEL_IDS:
+                    raise ValueError("Invalid stored voice panel registration")
+                panel_binding=(channel_id,message_id)
+                client.add_view(self,message_id=message_id)
+                logging.info("Registered persistent voice control panel: guild=%s controls=%s",guild.id,len(PANEL_IDS))
+                return True
+            except Exception:
+                panel_binding=None
+                logging.exception("Voice control panel registration failed; use /room panel to recover")
+                return False
+
+        def matches_panel(self,i):
+            message=getattr(i,"message",None)
+            author=getattr(message,"author",None)
+            return bool(panel_binding and i.guild_id==guild.id and message is not None and
+                        (i.channel_id,message.id)==panel_binding and client.user is not None and
+                        getattr(author,"id",None)==client.user.id)
+
+        async def interaction_check(self,i):
+            if self.matches_panel(i): return True
+            if not i.response.is_done():
+                await i.response.send_message("This voice control panel is no longer current. Ask an administrator to refresh it with /room panel.",ephemeral=True)
+            return False
+
+        async def log_component(self,i):
+            if i.guild_id!=guild.id or i.type!=discord.InteractionType.component:return
+            custom_id=(i.data or {}).get("custom_id")
+            # Only allow-listed IDs can enter logs; do not emit raw non-room IDs,
+            # message content, payloads, tokens, or members' private information.
+            if isinstance(custom_id,str) and custom_id in PANEL_IDS:
+                logging.info("Voice control dispatch: action=%s bound_panel=%s",custom_id.rsplit(":",1)[-1],self.matches_panel(i))
+            elif isinstance(custom_id,str) and custom_id.startswith("guardian:room:"):
+                logging.warning("Voice control dispatch received an unrecognized room action")
+
         async def modal(self,i,action):
             # Modal interactions must receive their initial response immediately;
             # defer is not allowed before send_modal. Avoid database reads here.
@@ -229,6 +276,7 @@ def register(client, tree, guild, owner_only):
 
     @group.command(name="panel",description="Publish or update the persistent voice control panel")
     async def panel(i:discord.Interaction,channel:discord.TextChannel,confirm:bool):
+        nonlocal panel_binding
         if not await owner_only(i): return
         if not confirm or not channel.category or canonical(channel.category.name)!=LONGHOUSE:
             return await i.response.send_message("Confirm a text channel in The Longhouse.",ephemeral=True)
@@ -252,9 +300,11 @@ def register(client, tree, guild, owner_only):
                 else:
                     message=await channel.send(embed=embed,view=Panel(),allowed_mentions=discord.AllowedMentions.none())
                 store("INSERT OR REPLACE INTO voice_panel VALUES (?,?,?)",(gid,str(channel.id),str(message.id)))
+                panel_binding=(channel.id,message.id)
+                logging.info("Voice control panel published and bound: guild=%s",guild.id)
             except discord.HTTPException:
                 return await i.followup.send("Could not publish panel. Check channel permissions.",ephemeral=True)
         await i.followup.send("Voice controls published.",ephemeral=True)
 
     tree.add_command(group,guild=guild)
-    return sweep,voice,Panel()
+    return sweep,voice,Panel
